@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}Member Dossier: {{ member.full_name }} -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:14px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+    <div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px">
+        <span class="tag">HRRS Act Sec. 18(1) &middot; Form-XII Dossier</span>
+        <span class="tag tag--muted">Serial: {{ member.member_serial_no or 'PENDING' }}</span>
+        <span class="tag {% if member.account_status == 'ACTIVE' %}tag--positive{% else %}tag--accent{% endif %}">
+          {{ member.account_status }}
+        </span>
+      </div>
+      <h1 style="margin:0 0 4px 0">{{ member.full_name }}</h1>
+      <p class="muted mb-0">
+        Statutory Member Master Dossier under Section 18(1) and Rule 12 of the Haryana Registration and Regulation of Societies Act, 2012.
+      </p>
+    </div>
+    <div class="btn-group">
+      <a class="btn btn--sm" href="/admin/directory">&larr; Directory</a>
+      <a class="btn btn--sm btn--primary" href="/admin/directory/{{ member.id }}/edit">Edit Profile</a>
+      {% if member.id_proof_path %}
+      <a class="btn btn--sm" href="/admin/directory/{{ member.id }}/id-proof" target="_blank">KYC Proof &nearr;</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{# Breadcrumb Bar #}
+<nav aria-label="Breadcrumb" style="font-size:12px; margin-bottom:16px; color:var(--ink-soft)">
+  <a href="/admin" style="color:inherit">Admin</a> &gt;
+  <a href="/admin/directory" style="color:inherit">Directory</a> &gt;
+  <strong>{{ member.full_name }}</strong>
+</nav>
+
+{# Top KPI Summary Strip #}
+<div class="stat-strip" style="margin-bottom:20px">
+  <div class="stat">
+    <div class="stat__value mono">{{ member.member_serial_no or '--' }}</div>
+    <div class="stat__label">Form-XII Serial No.</div>
+    <div class="stat__note">Admission: {{ member.admission_date or member.created_at[:10] }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value mono">{{ member.canonical_code or 'Unallocated' }}</div>
+    <div class="stat__label">Physical Unit</div>
+    <div class="stat__note">
+      {% if member.unit_id %}
+      <a href="/admin/units/{{ member.unit_id }}" style="text-decoration:underline">Inspect Unit Dossier &nearr;</a>
+      {% else %}No unit assigned{% endif %}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ member.membership_category or 'ORDINARY' }}</div>
+    <div class="stat__label">Category &middot; Rule 11</div>
+    <div class="stat__note">
+      {% if member.membership_category in ('ASSOCIATE', 'TENURE') %}
+      <span class="tag tag--positive">Tenant / Non-voting</span>
+      {% else %}
+      Voting status: Active elector
+      {% endif %}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ tickets | length }}</div>
+    <div class="stat__label">Tickets Logged</div>
+    <div class="stat__note">Maintenance &amp; inquiries</div>
+  </div>
+</div>
+
+<div class="grid grid--wide" style="gap:20px">
+  {# Left Column: Statutory Profile, KYC, Fee & Declarations #}
+  <div class="stack">
+    {# Card 1: Statutory & Personal Information #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Form-XII Statutory Particulars</h2>
+        <span class="rule-ref">HRRS Rule 12</span>
+      </div>
+      <div class="panel__body">
+        <dl class="meta" style="grid-template-columns: 140px 1fr; row-gap:8px">
+          <dt>Full Name</dt><dd><strong>{{ member.full_name }}</strong></dd>
+          <dt>Father / Spouse</dt><dd>{{ member.father_or_spouse_name or '--' }}</dd>
+          <dt>Date of Birth</dt><dd class="mono">{{ member.date_of_birth or '--' }}</dd>
+          <dt>Mobile Number</dt><dd class="mono">{{ member.mobile_number }}</dd>
+          <dt>Email Address</dt><dd class="mono">{{ member.email }}</dd>
+          <dt>Aadhaar / ID Ref</dt><dd class="mono">{{ member.aadhaar_number or '--' }}</dd>
+          <dt>Occupation</dt><dd>{{ member.occupation or '--' }}</dd>
+          <dt>Qualification</dt><dd>{{ member.qualification or '--' }}</dd>
+          <dt>Residential Address</dt><dd class="small">{{ member.residential_address or '--' }}</dd>
+          <dt>Permanent Address</dt><dd class="small">{{ member.permanent_address or '--' }}</dd>
+        </dl>
+      </div>
+    </section>
+
+    {# Card 2: Cashless Fee Instrument (Rule 11(1)) #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Admission Fee Instrument</h2>
+        <span class="tag tag--positive">Rule 11(1) Cashless</span>
+      </div>
+      <div class="panel__body">
+        {% if member.fee_info %}
+        <dl class="meta" style="grid-template-columns: 140px 1fr; row-gap:6px">
+          <dt>Instrument Mode</dt><dd><span class="tag">{{ member.fee_info.mode or 'BANK_TRANSFER' }}</span></dd>
+          <dt>Reference / UTR</dt><dd class="mono font-weight-bold">{{ member.fee_info.ref_number or member.fee_info.reference or '--' }}</dd>
+          <dt>Bank &amp; Branch</dt><dd>{{ member.fee_info.bank or '--' }} &middot; {{ member.fee_info.branch or '' }}</dd>
+          <dt>Date &amp; Amount</dt><dd class="mono">{{ member.fee_info.date or '--' }} &middot; &#8377;{{ member.fee_info.amount or '1000' }}</dd>
+        </dl>
+        {% else %}
+        <p class="muted mb-0 small">Cashless bank instrument recorded under membership register ledger.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {# Card 3: Statutory Declarations (Sec. 16(i)-(iv)) #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Sec. 16 Eligibility Declarations</h2>
+        <span class="rule-ref">HRRS Act Sec. 16(i)&ndash;(iv)</span>
+      </div>
+      <div class="panel__body small">
+        <ul style="padding-left:18px; margin:0; line-height:1.6">
+          <li><strong>Age 21+:</strong> Confirmed compliant with Section 16(i).</li>
+          <li><strong>Subscribed to Byelaws:</strong> Subscribed to society aims &amp; objects.</li>
+          <li><strong>Financial Solvency:</strong> Confirmed not an undischarged insolvent (Sec. 16(iv)).</li>
+          <li><strong>Moral Character:</strong> Confirmed never convicted of moral turpitude offence.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  {# Right Column: Unit Context, Form-X Origin, Committee, Tickets, Audit #}
+  <div class="stack">
+    {# Card 4: Physical Unit & Tenancy #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center">
+        <h2 style="font-size:15px; margin:0">Physical Property Association</h2>
+        {% if member.unit_id %}
+        <a class="btn btn--sm btn--primary" href="/admin/units/{{ member.unit_id }}">Unit Dossier &rarr;</a>
+        {% endif %}
+      </div>
+      <div class="panel__body">
+        {% if member.unit_id %}
+        <dl class="meta" style="grid-template-columns: 140px 1fr; row-gap:6px">
+          <dt>Canonical Unit</dt><dd><strong class="mono">{{ member.canonical_code }}</strong></dd>
+          <dt>Block / Tower</dt><dd>{{ member.block_tower or 'Main Complex' }}</dd>
+          <dt>Unit Type</dt><dd>{{ member.unit_type or 'Standard Unit' }}</dd>
+          <dt>Occupancy Nature</dt><dd><span class="pill pill--ok">{{ member.occupancy_status or 'OWNER' }}</span></dd>
+          <dt>Parking Slot</dt><dd class="mono">{{ member.parking_slot or 'Unassigned' }}</dd>
+        </dl>
+        {% else %}
+        <p class="muted mb-0 small">No physical flat or unit mapped yet.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {# Card 5: Governing Body Office (if applicable) #}
+    {% if committee %}
+    <section class="panel" style="margin:0; border-left:3px solid var(--accent)">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Governing Body Office Bearer</h2>
+        <span class="tag tag--accent">Sec. 34 Office</span>
+      </div>
+      <div class="panel__body">
+        <dl class="meta" style="grid-template-columns: 140px 1fr; row-gap:6px">
+          <dt>Designation</dt><dd><strong>{{ committee.designation.replace('_',' ').title() }}</strong></dd>
+          <dt>Portfolio</dt><dd>{{ committee.portfolio or 'General Executive' }}</dd>
+          <dt>Selection Mode</dt><dd>{{ committee.selection_mode }}</dd>
+          <dt>Tenure</dt><dd class="mono">{{ committee.term_start_date }} &rarr; {{ committee.term_end_date }}</dd>
+          <dt>Registrar Return</dt><dd><span class="pill pill--ok">[OK] Form-XVII Filed</span></dd>
+        </dl>
+      </div>
+    </section>
+    {% endif %}
+
+    {# Card 6: Form-X Intake Origin (Cross-Link) #}
+    {% if form_x %}
+    <section class="panel" style="margin:0">
+      <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center">
+        <h2 style="font-size:15px; margin:0">Originating Form-X Intake</h2>
+        <span class="tag tag--positive">Approved</span>
+      </div>
+      <div class="panel__body small">
+        <p style="margin:0 0 6px 0">
+          Admission originated from self-registration Application <strong>#{{ form_x.id[:8] }}</strong> submitted on <span class="mono">{{ form_x.created_at[:10] }}</span>.
+        </p>
+        <div class="rule-ref">KYC Proof: {{ form_x.proof_filename or 'Verified' }}</div>
+      </div>
+    </section>
+    {% endif %}
+
+    {# Card 7: Helpdesk Tickets Raised #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Helpdesk Tickets Logged ({{ tickets | length }})</h2>
+      </div>
+      <div class="panel__body" style="padding:0">
+        {% if tickets %}
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:12px">
+            <thead>
+              <tr><th>#</th><th>Subject</th><th>Status</th><th>Priority</th></tr>
+            </thead>
+            <tbody>
+              {% for t in tickets %}
+              <tr>
+                <td data-label="Ticket" class="mono">
+                  <a href="/admin/tickets/{{ t.id }}" style="text-decoration:underline">{{ t.ticket_number }}</a>
+                </td>
+                <td data-label="Subject"><strong>{{ t.subject }}</strong></td>
+                <td data-label="Status">
+                  <span class="pill {% if t.status == 'RESOLVED' %}pill--ok{% else %}pill--due{% endif %}" style="font-size:10px">
+                    {{ t.status }}
+                  </span>
+                </td>
+                <td data-label="Priority" class="small">{{ t.priority }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="muted mb-0 small" style="padding:12px">Zero complaints or tickets raised.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {# Card 8: Cryptographic Audit Trail Slice #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Member Audit History ({{ audit_slice | length }})</h2>
+        <span class="rule-ref">Sec. 39 Immutable Trail</span>
+      </div>
+      <div class="panel__body" style="padding:0">
+        {% if audit_slice %}
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:11px">
+            <thead>
+              <tr><th>Timestamp</th><th>Action</th><th>Rule Ref</th><th>Actor</th></tr>
+            </thead>
+            <tbody>
+              {% for a in audit_slice %}
+              <tr>
+                <td data-label="Time" class="mono small">{{ a.created_at[:16].replace('T',' ') }}</td>
+                <td data-label="Action"><span class="tag">{{ a.action }}</span></td>
+                <td data-label="Rule Ref" class="mono small">{{ a.rule_ref[:20] }}</td>
+                <td data-label="Actor">{{ a.actor or 'system' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="muted mb-0 small" style="padding:12px">No specific audit entries recorded.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

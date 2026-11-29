@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Ticket {{ ticket.ticket_number }}: {{ ticket.subject }} -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:14px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+    <div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px">
+        <span class="tag">Helpdesk Incident Dossier</span>
+        <span class="tag tag--muted">Ticket: {{ ticket.ticket_number }}</span>
+        <span class="pill {% if ticket.status == 'RESOLVED' %}pill--ok{% elif ticket.status in ('OPEN','REOPENED') %}pill--open{% else %}pill--due{% endif %}">
+          {{ ticket.status }}
+        </span>
+        <span class="tag {% if ticket.priority in ('URGENT','HIGH') %}tag--accent{% endif %}">{{ ticket.priority }}</span>
+      </div>
+      <h1 style="margin:0 0 4px 0">{{ ticket.subject }}</h1>
+      <p class="muted mb-0">
+        Operational ticket dossier, resident raiser profile, physical unit location, technician work logs, and resolution SLA tracking.
+      </p>
+    </div>
+    <div class="btn-group">
+      <a class="btn btn--sm" href="/admin/tickets">&larr; Tickets Queue</a>
+      <a class="btn btn--sm" href="/admin?tab=3">SLA Telemetry</a>
+      {% if ticket.status != 'RESOLVED' %}
+      <form method="post" action="/admin/tickets/{{ ticket.id }}/advance" style="display:inline">
+        <button class="btn btn--sm btn--primary" type="submit">Advance Status &rarr;</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{# Breadcrumb Navigation #}
+<nav aria-label="Breadcrumb" style="font-size:12px; margin-bottom:16px; color:var(--ink-soft)">
+  <a href="/admin" style="color:inherit">Admin</a> &gt;
+  <a href="/admin/tickets" style="color:inherit">Helpdesk</a> &gt;
+  <span class="mono">{{ ticket.ticket_number }}</span>
+</nav>
+
+{# Top Stats #}
+<div class="stat-strip" style="margin-bottom:20px">
+  <div class="stat">
+    <div class="stat__value mono">{{ ticket.ticket_number }}</div>
+    <div class="stat__label">Ticket Identifier</div>
+    <div class="stat__note">Logged: {{ ticket.created_at[:16].replace('T',' ') }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ ticket.category }}</div>
+    <div class="stat__label">Category &middot; Scope</div>
+    <div class="stat__note">Scope: {{ ticket.location_scope.replace('_',' ') }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value mono">{{ ticket.canonical_code or 'Common' }}</div>
+    <div class="stat__label">Affected Location</div>
+    <div class="stat__note">
+      {% if ticket.unit_id %}
+      <a href="/admin/units/{{ ticket.unit_id }}" style="text-decoration:underline">Inspect Unit Dossier &nearr;</a>
+      {% else %}Estate Common Infrastructure{% endif %}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ work_log | length }}</div>
+    <div class="stat__label">Work Log Events</div>
+    <div class="stat__note">
+      {% if ticket.resolved_at %}Resolved {{ ticket.resolved_at[:10] }}{% else %}Awaiting closure{% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid grid--wide" style="gap:20px">
+  {# Left Column: Incident Description, Work Log & Technician Timeline #}
+  <div class="stack">
+    {# Card 1: Issue Description #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Incident Description</h2>
+        <span class="tag">{{ ticket.category }}</span>
+      </div>
+      <div class="panel__body">
+        <p style="font-size:15px; line-height:1.6; margin:0 0 12px 0">
+          {{ ticket.description }}
+        </p>
+        <dl class="meta" style="grid-template-columns: 140px 1fr; row-gap:6px; border-top:1px solid var(--border-soft); padding-top:10px">
+          <dt>Created Timestamp</dt><dd class="mono small">{{ ticket.created_at[:19].replace('T',' ') }}</dd>
+          {% if ticket.resolved_at %}
+          <dt>Resolved Timestamp</dt><dd class="mono small">{{ ticket.resolved_at[:19].replace('T',' ') }}</dd>
+          {% endif %}
+          <dt>Assigned Tech / Lead</dt><dd>{{ ticket.assignee or 'Unassigned (General Estate Desk)' }}</dd>
+          <dt>Priority Level</dt><dd><span class="tag {% if ticket.priority in ('URGENT','HIGH') %}tag--accent{% endif %}">{{ ticket.priority }}</span></dd>
+          {% if ticket.feedback_rating %}
+          <dt>Resident Feedback</dt><dd><strong style="color:var(--positive)">{{ ticket.feedback_rating }} / 5 Stars</strong></dd>
+          {% endif %}
+        </dl>
+      </div>
+    </section>
+
+    {# Card 2: Work Log & State Transition Timeline #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Technician Work Log &amp; Lifecycle Events ({{ work_log | length }})</h2>
+        <span class="rule-ref">Immutable Event History</span>
+      </div>
+      <div class="panel__body">
+        {% if work_log %}
+        <ol style="padding-left:18px; margin:0; line-height:1.7">
+          {% for e in work_log %}
+          <li style="margin-bottom:8px">
+            <span class="mono small" style="color:var(--ink-soft)">{{ e.at[:16].replace('T',' ') }}</span> &middot;
+            <strong>{{ e.by or 'Technician' }}</strong>:
+            <span>{{ e.note }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        {% else %}
+        <p class="muted mb-0 small">No manual work log entries appended yet.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  {# Right Column: Resident Raiser Card, Unit Card & Same-Unit History #}
+  <div class="stack">
+    {# Card 3: Resident Raiser Card #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center">
+        <h2 style="font-size:15px; margin:0">Complainant / Raiser Profile</h2>
+        {% if ticket.raised_by %}
+        <a class="btn btn--sm btn--primary" href="/admin/directory/{{ ticket.raised_by }}">Member Dossier &rarr;</a>
+        {% endif %}
+      </div>
+      <div class="panel__body">
+        <dl class="meta" style="grid-template-columns: 130px 1fr; row-gap:6px">
+          <dt>Raiser Name</dt><dd><strong>{{ ticket.raiser }}</strong></dd>
+          <dt>Mobile Number</dt><dd class="mono">{{ ticket.raiser_mobile or '--' }}</dd>
+          <dt>Email Address</dt><dd class="mono">{{ ticket.raiser_email or '--' }}</dd>
+        </dl>
+      </div>
+    </section>
+
+    {# Card 4: Location Unit Card #}
+    {% if ticket.unit_id %}
+    <section class="panel" style="margin:0">
+      <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center">
+        <h2 style="font-size:15px; margin:0">Physical Property Context</h2>
+        <a class="btn btn--sm btn--primary" href="/admin/units/{{ ticket.unit_id }}">Unit Dossier &rarr;</a>
+      </div>
+      <div class="panel__body">
+        <dl class="meta" style="grid-template-columns: 130px 1fr; row-gap:6px">
+          <dt>Unit Code</dt><dd><strong class="mono">{{ ticket.canonical_code }}</strong></dd>
+          <dt>Block / Tower</dt><dd>{{ ticket.block_tower or 'Complex' }}</dd>
+          <dt>Flat Number</dt><dd class="mono">{{ ticket.unit_number or '--' }}</dd>
+        </dl>
+      </div>
+    </section>
+    {% endif %}
+
+    {# Card 5: Other Tickets for Same Unit #}
+    {% if related_tickets %}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Other Tickets in this Unit ({{ related_tickets | length }})</h2>
+      </div>
+      <div class="panel__body" style="padding:0">
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:12px">
+            <thead>
+              <tr><th>#</th><th>Subject</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {% for rt in related_tickets %}
+              <tr>
+                <td data-label="Ticket" class="mono small">
+                  <a href="/admin/tickets/{{ rt.id }}" style="text-decoration:underline">{{ rt.ticket_number }}</a>
+                </td>
+                <td data-label="Subject"><strong>{{ rt.subject }}</strong></td>
+                <td data-label="Status">
+                  <span class="pill {% if rt.status == 'RESOLVED' %}pill--ok{% else %}pill--due{% endif %}" style="font-size:10px">
+                    {{ rt.status }}
+                  </span>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

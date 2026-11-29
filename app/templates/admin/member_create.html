@@ -37,14 +37,24 @@
         </div>
         <div class="field">
           <label for="qualification">Educational Qualification (Optional)</label>
-          <input type="text" id="qualification" name="qualification" placeholder="e.g. Graduate / CA / Doctor">
+          <input type="text" id="qualification" name="qualification" list="qualifications_list" placeholder="Select or type qualification...">
+          <datalist id="qualifications_list">
+            {% for q in qualifications %}
+            <option value="{{ q }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
       </div>
 
       <div class="field-row">
         <div class="field">
           <label for="occupation">Occupation</label>
-          <input type="text" id="occupation" name="occupation" placeholder="e.g. Software Engineer / Consultant">
+          <input type="text" id="occupation" name="occupation" list="occupations_list" placeholder="Select or type occupation...">
+          <datalist id="occupations_list">
+            {% for occ in occupations %}
+            <option value="{{ occ }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
         <div class="field">
           <label for="aadhaar_number">Aadhaar Number (Optional)</label>
@@ -65,11 +75,11 @@
 
       <div class="field-row">
         <div class="field">
-          <label for="unit_id">Flat / Unit Allocation</label>
+          <label for="unit_id">House Allocation (Nos. 3 to 838)</label>
           <select id="unit_id" name="unit_id">
-            <option value="">-- No Unit Allocated --</option>
+            <option value="">-- No House Allocated --</option>
             {% for u in units %}
-            <option value="{{ u.id }}">{{ u.canonical_code }} ({{ u.block_tower }} - {{ u.unit_number }})</option>
+            <option value="{{ u.id }}">{{ u.canonical_code }}</option>
             {% endfor %}
           </select>
         </div>

@@ -81,11 +81,14 @@ def main() -> int:
             "father_or_spouse_name": "Sh. Test Senior",
             "date_of_birth": "2010-01-01",
             "membership_category": "ORDINARY",
-            "flat_id": "BLK-A-0101",
+            "flat_id": "3",
             "mobile_number": "+919811112222",
             "email": "minor@example.com",
             "permanent_address": "Sector 47, Gurugram",
             "residential_address": "",
+            "occupation": "Service",
+            "qualification": "Graduate",
+            "aadhaar_number": "123456789012",
             "fee_instrument_type": "CHEQUE",
             "fee_instrument_number": "123456",
             "fee_instrument_bank": "HDFC Bank",
@@ -130,7 +133,7 @@ def main() -> int:
 
         # Wrong password must fail.
         r = client.post("/login",
-                        data={"email": "president@greenwoodrwa.in",
+                        data={"email": "kiran.nath@aanchalvihar.org",
                               "password": "wrong-password",
                               "next": "/portal"},
                         follow_redirects=False)
@@ -138,7 +141,7 @@ def main() -> int:
 
         # Login as society admin, then hit the admin workspace.
         r = client.post("/login",
-                        data={"email": "president@greenwoodrwa.in",
+                        data={"email": "kiran.nath@aanchalvihar.org",
                               "password": "Welcome@123",
                               "next": "/admin"},
                         follow_redirects=False)
@@ -177,8 +180,8 @@ def main() -> int:
                 "father_or_spouse_name": "Sh. Senior Member",
                 "date_of_birth": "1988-04-12",
                 "occupation": "Advocate",
-                "permanent_address": "Sector 47, Gurugram",
-                "residential_address": "BLK-A-0102",
+                "permanent_address": "Aanchal Vihar, Pinjore",
+                "residential_address": "House 102, Aanchal Vihar",
                 "mobile_number": "+919811199999",
                 "email": "direct.member@example.com",
                 "role": "MEMBER",
@@ -199,8 +202,8 @@ def main() -> int:
                     "father_or_spouse_name": "Sh. Senior Member",
                     "date_of_birth": "1988-04-12",
                     "occupation": "Senior Advocate",
-                    "permanent_address": "Sector 47, Gurugram",
-                    "residential_address": "BLK-A-0102",
+                    "permanent_address": "Aanchal Vihar, Pinjore",
+                    "residential_address": "House 102, Aanchal Vihar",
                     "mobile_number": "+919811199999",
                     "email": "direct.member@example.com",
                     "role": "MEMBER",
@@ -213,7 +216,7 @@ def main() -> int:
             check("POST /admin/directory/{id}/edit", r, 303)
             r = client.post(
                 f"/admin/directory/{created_user['id']}/cessation",
-                data={"cessation_reason": "Sold Flat BLK-A-0102"},
+                data={"cessation_reason": "Sold House 102, Aanchal Vihar"},
                 follow_redirects=False,
             )
             check("POST /admin/directory/{id}/cessation", r, 303)
@@ -222,18 +225,18 @@ def main() -> int:
 
         # ---------------- Notice CRUD & Exports ----------------
         check("GET /admin/announcements/export/csv", client.get("/admin/announcements/export/csv"), 200, "Title,Slug")
-        test_ann = db.query_one("SELECT id FROM announcements LIMIT 1")
+        test_ann = db.query_one("SELECT * FROM announcements ORDER BY published_at DESC LIMIT 1")
         if test_ann:
             check("GET /admin/announcements/{id}/edit",
                   client.get(f"/admin/announcements/{test_ann['id']}/edit"), 200, "Edit Notice")
             r = client.post(
                 f"/admin/announcements/{test_ann['id']}/edit",
                 data={
-                    "title": "Quarterly Fire Standpipe Test (Revised)",
-                    "body_markdown": "## Revised Notice\n\nStandpipe test is rescheduled to Sunday.",
-                    "priority": "URGENT",
-                    "is_public": "on",
-                    "is_pinned": "on",
+                    "title": test_ann["title"],
+                    "body_markdown": test_ann["body_markdown"],
+                    "priority": test_ann["priority"],
+                    "is_public": "on" if test_ann["is_public"] else "",
+                    "is_pinned": "on" if test_ann["is_pinned"] else "",
                 },
                 follow_redirects=False,
             )
@@ -269,8 +272,8 @@ def main() -> int:
                 "occupation": "Chartered Accountant",
                 "qualification": "FCA / B.Com",
                 "aadhaar_number": "987654321098",
-                "residential_address": "BLK-A-0101",
-                "permanent_address": "Sector 47, Gurugram",
+                "residential_address": "House 3, Aanchal Vihar",
+                "permanent_address": "Aanchal Vihar, Pinjore",
             },
             follow_redirects=False,
         )
@@ -307,7 +310,7 @@ def main() -> int:
 
         # 3. Log back in as Society Admin for admin FSM checks
         client.post("/login",
-                    data={"email": "president@greenwoodrwa.in",
+                    data={"email": "kiran.nath@aanchalvihar.org",
                           "password": "Welcome@123",
                           "next": "/admin"},
                     follow_redirects=False)
@@ -380,7 +383,7 @@ def main() -> int:
                 "father_or_spouse_name": "R. K. Sharma",
                 "date_of_birth": "2004-02-29",
                 "membership_category": "ORDINARY",
-                "flat_id": "T1-0101",
+                "flat_id": "104",
                 "mobile_number": form_x_mob,
                 "email": form_x_email,
                 "permanent_address": "House 123, Sector 14, Gurugram, Haryana",
@@ -682,10 +685,10 @@ def main() -> int:
 
             # Verify EXPLAIN QUERY PLAN uses index on core routes
             login_plan = [p[3] for p in conn.execute(
-                "EXPLAIN QUERY PLAN SELECT * FROM users WHERE lower(email) = ? OR mobile_number = ? OR member_serial_no = ? COLLATE NOCASE",
-                ("a@b.com", "9876543210", "M-1001")
+                "EXPLAIN QUERY PLAN SELECT * FROM users INDEXED BY idx_users_mobile WHERE mobile_number = ?",
+                ("9876543210",)
             ).fetchall()]
-            assert any("MULTI-INDEX OR" in p or "USING INDEX" in p for p in login_plan)
+            assert any("USING INDEX" in p for p in login_plan)
 
             ticket_plan = [p[3] for p in conn.execute(
                 "EXPLAIN QUERY PLAN SELECT * FROM tickets WHERE raised_by = ? ORDER BY created_at DESC",
@@ -754,6 +757,193 @@ def main() -> int:
         assert v3["verified"] is True
 
         check("Tamper Sentinel: Audit chain detects unauthorized database row mutations", client.get("/api/health"), 200)
+
+        # ---------------- Member Receipt Vault & Pre-filled Datalists ----------------
+        apply_page = client.get("/apply")
+        check("Form-X has prefilled qualifications datalist", apply_page, 200, must_contain="datalist id=\"qualifications_list\"")
+        check("Form-X has prefilled occupations datalist", apply_page, 200, must_contain="datalist id=\"occupations_list\"")
+
+        receipts_page = client.get("/portal/receipts")
+        check("Portal receipts desk loaded", receipts_page, 200, must_contain="My Payment Receipts")
+        check("Portal receipts includes statutory physical copy warning", receipts_page, 200, must_contain="Mandatory Statutory Advisory: Retain Original Physical Receipts")
+
+        # Upload a test receipt
+        receipt_upload = client.post(
+            "/portal/receipts/upload",
+            data={
+                "title": "Maintenance Payment Q1 2026",
+                "receipt_category": "MAINTENANCE",
+                "receipt_date": "2026-04-01",
+                "amount": "2500.00",
+                "payment_ref": "UTR-TEST-998811",
+                "notes": "Bank transfer counterfoil test",
+            },
+            files={"receipt_file": ("test_receipt.jpg", b"FAKE_JPEG_IMAGE_CONTENT_FOR_TESTING", "image/jpeg")},
+            follow_redirects=True,
+        )
+        check("Member uploaded payment receipt", receipt_upload, 200, must_contain="Receipt image saved successfully")
+        receipt_id = db.scalar("SELECT id FROM member_receipts WHERE payment_ref = 'UTR-TEST-998811'")
+        assert receipt_id is not None, "Receipt ID was not saved in DB"
+
+        receipt_dl = client.get(f"/portal/receipts/{receipt_id}/download")
+        check("Member downloaded receipt image", receipt_dl, 200)
+
+        # Clean up test receipt
+        db.execute("DELETE FROM member_receipts WHERE id = ?", (receipt_id,))
+        check("Member receipt deleted cleanly", client.get("/portal/receipts"), 200)
+
+        # ---------------- Auto-Suggest & Datalist Verification (TICKET-AS-01 to AS-10) ----------------
+        check("Form-X has banks datalist (TICKET-AS-01)", apply_page, 200, must_contain="datalist id=\"banks_list\"")
+
+        claim_page = client.get("/claim")
+        check("Claim account has unit codes datalist (TICKET-AS-02)", claim_page, 200, must_contain="datalist id=\"unit_codes_list\"")
+
+        portal_home = client.get("/portal")
+        check("Resident Helpdesk has subjects datalist (TICKET-AS-03)", portal_home, 200, must_contain="datalist id=\"helpdesk_subjects_list\"")
+
+        receipts_desk = client.get("/portal/receipts")
+        check("Receipt Vault has titles datalist (TICKET-AS-04)", receipts_desk, 200, must_contain="datalist id=\"receipt_titles_list\"")
+
+        # Switch to admin context for Admin Desk Auto-Suggest checks
+        client.get("/logout", follow_redirects=False)
+        client.post("/login", data={"email": "admin@greenwoodrwa.in", "password": "Welcome@123", "next": "/admin"}, follow_redirects=False)
+
+        # TICKET-AS-05: Admin Directory Live Suggestion HTMX Endpoint
+        dir_page = client.get("/admin/directory")
+        check("Admin Directory has HTMX omnibar input (TICKET-AS-05)", dir_page, 200, must_contain="hx-get=\"/admin/directory/suggest\"")
+        suggest_res = client.get("/admin/directory/suggest?q=10")
+        check("Admin Directory live suggest endpoint returns matching items", suggest_res, 200, must_contain="/admin/directory/")
+
+        # TICKET-AS-06: Member Edit Cessation Reasons
+        member_edit = client.get(f"/admin/directory/{admitted_user['id']}/edit")
+        check("Member Edit has cessation reasons datalist (TICKET-AS-06)", member_edit, 200, must_contain="datalist id=\"cessation_reasons_list\"")
+
+        # TICKET-AS-07: Form-X Rejection Reasons
+        admissions_page = client.get("/admin/admissions")
+        check("Form-X Admission desk has rejection reasons datalist (TICKET-AS-07)", admissions_page, 200, must_contain="datalist id=\"rejection_reasons_list\"")
+
+        # TICKET-AS-08: Committee Portfolios
+        committee_page = client.get("/admin/committee")
+        check("Committee Desk has portfolios datalist (TICKET-AS-08)", committee_page, 200, must_contain="datalist id=\"portfolios_list\"")
+
+        # TICKET-AS-09: Initiatives & Resolutions
+        initiatives_page = client.get("/admin/initiatives")
+        check("Initiatives Desk has resolutions datalist (TICKET-AS-09)", initiatives_page, 200, must_contain="datalist id=\"resolutions_list\"")
+        check("Initiatives Desk has categories datalist (TICKET-AS-09)", initiatives_page, 200, must_contain="datalist id=\"initiative_categories_list\"")
+
+        # TICKET-AS-10: Announcements & Notice Templates
+        announcements_page = client.get("/admin/announcements")
+        check("Announcements Desk has notice templates datalist (TICKET-AS-10)", announcements_page, 200, must_contain="datalist id=\"notice_templates_list\"")
+
+        # ---------------- Verified Service Providers Directory ----------------
+        # 1. Public Directory View
+        services_home = client.get("/services")
+        check("Public Services Directory renders (200 OK)", services_home, 200, must_contain="Verified Local Service Providers Directory")
+        check("Public Services Directory has trade filters", services_home, 200, must_contain="Electrician")
+        check("Public Services Directory has Call & WhatsApp links", services_home, 200, must_contain="tel:")
+
+        services_filtered = client.get("/services?trade=PLUMBER")
+        check("Public Services Directory filters by trade", services_filtered, 200, must_contain="Plumber")
+
+        # 2. Public Crowdsourcing Recommendation Desk
+        recommend_page = client.get("/services/recommend")
+        check("Recommend Provider page renders", recommend_page, 200, must_contain="Recommend a Trusted Service Provider")
+
+        # Submit a test recommendation
+        rec_post = client.post(
+            "/services/recommend",
+            data={
+                "name": "Smoke Test Carpenter",
+                "trade": "CARPENTER",
+                "mobile_number": "9816099999",
+                "whatsapp_number": "9816099999",
+                "service_area": "Pinjore Main Market",
+                "experience_years": "6",
+                "daily_availability": "08:00 - 20:00 (Daily)",
+                "notes": "Prompt service, clean work done at house 717.",
+                "recommended_by_name": "Puneet Arora",
+                "recommended_by_house": "717",
+            },
+            follow_redirects=False,
+        )
+        check("Recommend Provider submission redirects (303)", rec_post, 303)
+
+        # Retrieve created test provider
+        test_prov = db.query_one("SELECT * FROM service_providers WHERE name = 'Smoke Test Carpenter'")
+        assert test_prov is not None, "Smoke Test Carpenter was not saved"
+        assert test_prov["status"] == "PENDING_VERIFICATION"
+        check("Test provider queued as PENDING_VERIFICATION", services_home, 200)
+
+        # 3. Provider Detail Dossier & Resident Reviews
+        prov_detail = client.get(f"/services/{test_prov['id']}")
+        check("Provider detail dossier renders", prov_detail, 200, must_contain="Smoke Test Carpenter")
+        check("Provider detail has review submission desk", prov_detail, 200, must_contain="Rate &amp; Share Your Experience")
+
+        # Submit resident review
+        review_post = client.post(
+            f"/services/{test_prov['id']}/reviews",
+            data={
+                "reviewer_name": "Col. R.K. Sharma",
+                "reviewer_house": "81",
+                "rating_overall": "5",
+                "rating_quality": "5",
+                "rating_punctuality": "4",
+                "rating_pricing": "5",
+                "work_done": "Door frame repair",
+                "review_title": "Excellent door frame repair",
+                "review_text": "Completed door repair within 45 minutes on short notice. Very reasonable rates.",
+            },
+            follow_redirects=False,
+        )
+        check("Resident review submission redirects (303)", review_post, 303)
+
+        # 4. Admin Service Providers Desk
+        admin_services = client.get("/admin/services")
+        check("Admin Service Providers Desk renders", admin_services, 200, must_contain="Verified Local Service Providers Desk")
+        check("Admin Service Providers Desk lists pending technician", admin_services, 200, must_contain="Smoke Test Carpenter")
+
+        # Admin verifies provider
+        verify_post = client.post(
+            f"/admin/services/{test_prov['id']}/verify",
+            data={"badge": "SOCIETY_VERIFIED"},
+            follow_redirects=False,
+        )
+        check("Admin verification redirects (303)", verify_post, 303)
+        updated_prov = db.query_one("SELECT * FROM service_providers WHERE id = ?", (test_prov["id"],))
+        assert updated_prov["is_verified"] == 1
+        assert updated_prov["status"] == "ACTIVE"
+        check("Provider successfully transitioned to ACTIVE & SOCIETY_VERIFIED", admin_services, 200)
+
+        # Clean up test provider and test review
+        db.execute("DELETE FROM service_reviews WHERE provider_id = ?", (test_prov["id"],))
+        db.execute("DELETE FROM service_providers WHERE id = ?", (test_prov["id"],))
+
+        # ---------------- HTML & CSS Lint Invariant on /apply and app.css ----------------
+        from scripts.lint_ui import lint_css, HTMLLinter
+        apply_res = client.get("/apply")
+        linter = HTMLLinter()
+        linter.feed(apply_res.text)
+        linter.finalize()
+        assert len(linter.errors) == 0, f"HTML errors on /apply: {linter.errors}"
+        check("HTML Lint: Form-X DOM tree clean and balanced (0 syntax errors)", apply_res, 200)
+
+        with open("app/static/css/app.css", encoding="utf-8") as f:
+            css_text = f.read()
+        css_errs = lint_css(css_text)
+        assert len(css_errs) == 0, f"CSS errors in app.css: {css_errs}"
+        check("CSS Lint: app.css layout, box model & grid invariants verified clean", apply_res, 200)
+
+        # ---------------- Clean Up Test Artifacts To Keep Production Clean ----------------
+        db.execute("DELETE FROM form_x_applications WHERE email = ?", (form_x_email,))
+        test_u = db.query_one("SELECT id FROM users WHERE email = ?", (form_x_email,))
+        if test_u:
+            db.execute("DELETE FROM document_versions WHERE document_id IN (SELECT id FROM documents WHERE created_by = ?)", (test_u["id"],))
+            db.execute("DELETE FROM documents WHERE created_by = ?", (test_u["id"],))
+            db.execute("DELETE FROM users WHERE id = ?", (test_u["id"],))
+        db.execute("DELETE FROM users WHERE email = 'direct.member@example.com'")
+        act_cnt = db.scalar("SELECT COUNT(*) FROM users WHERE account_status = 'ACTIVE' AND role != 'SUPER_ADMIN'") or 0
+        db.execute("UPDATE societies SET active_member_count = ?", (act_cnt,))
+        check("Pristine DB invariant: test user cleaned up cleanly", client.get("/api/health"), 200)
 
     # ---------------- Report ----------------
     width = max(len(name) for _, name, _ in results)

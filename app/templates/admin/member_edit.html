@@ -37,14 +37,24 @@
         </div>
         <div class="field">
           <label for="qualification">Educational Qualification</label>
-          <input type="text" id="qualification" name="qualification" value="{{ member.qualification or '' }}" placeholder="e.g. Graduate / CA / Doctor">
+          <input type="text" id="qualification" name="qualification" list="qualifications_list" value="{{ member.qualification or '' }}" placeholder="Select or type qualification...">
+          <datalist id="qualifications_list">
+            {% for q in qualifications %}
+            <option value="{{ q }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
       </div>
 
       <div class="field-row">
         <div class="field">
           <label for="occupation">Occupation</label>
-          <input type="text" id="occupation" name="occupation" value="{{ member.occupation or '' }}">
+          <input type="text" id="occupation" name="occupation" list="occupations_list" value="{{ member.occupation or '' }}" placeholder="Select or type occupation...">
+          <datalist id="occupations_list">
+            {% for occ in occupations %}
+            <option value="{{ occ }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
         <div class="field">
           <label for="aadhaar_number">Aadhaar Number (Optional)</label>
@@ -65,12 +75,12 @@
 
       <div class="field-row">
         <div class="field">
-          <label for="unit_id">Flat / Unit Allocation</label>
+          <label for="unit_id">House Allocation (Nos. 3 to 838)</label>
           <select id="unit_id" name="unit_id">
-            <option value="">-- No Unit Allocated --</option>
+            <option value="">-- No House Allocated --</option>
             {% for u in units %}
             <option value="{{ u.id }}" {% if member.unit_id == u.id %}selected{% endif %}>
-              {{ u.canonical_code }} ({{ u.block_tower }} - {{ u.unit_number }})
+              {{ u.canonical_code }}
             </option>
             {% endfor %}
           </select>
@@ -178,8 +188,13 @@
       </div>
       {% endif %}
       <div class="field">
-        <label for="cessation_reason">Cessation / Deactivation Reason</label>
-        <input type="text" id="cessation_reason" name="cessation_reason" placeholder="e.g. Sold flat BLK-A-0101 / Moved away / Bye-law Sec. 16 cessation" required value="{{ member.cessation_reason or '' }}">
+        <label for="cessation_reason">Cessation / Deactivation Reason *</label>
+        <input type="text" id="cessation_reason" name="cessation_reason" list="cessation_reasons_list" placeholder="Select statutory reason or type details..." required value="{{ member.cessation_reason or '' }}">
+        <datalist id="cessation_reasons_list">
+          {% for cr in cessation_reasons %}
+          <option value="{{ cr }}"></option>
+          {% endfor %}
+        </datalist>
       </div>
       <button class="btn btn--danger" type="submit">Confirm Cessation / Deactivate</button>
     </div>

@@ -2,8 +2,13 @@
 {% block title %}Committee & Governance Dashboard -- {{ society.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <span class="tag">HRRS Act Sec. 34 &middot; Form-XVII Public View</span>
-  <span class="tag tag--muted">Sec. 10(2) &middot; Zero login required</span>
+  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px">
+    <span class="tag">HRRS Act Sec. 34 &middot; Form-XVII Public View</span>
+    <span class="tag tag--muted">Sec. 10(2) &middot; Zero login required</span>
+    <a class="tag tag--accent" href="https://haryanaindustries.gov.in" target="_blank" rel="noopener noreferrer" style="text-decoration:none">
+      Haryana Societies Rules, 2012 Reference &nearr;
+    </a>
+  </div>
   <h1>Committee Progress &amp; Accountability</h1>
   <p>
     Composition, statutory tenure (Sec. 34(3) 3-year cap), District Registrar filing health (Rule 19) and the
@@ -82,20 +87,29 @@
   {% if committee %}
   <div class="grid grid--wide">
     {% for c in committee %}
-    <article class="card">
-      <div class="badge-row">
-        <span class="tag">{{ c.designation_label }}</span>
-        <span class="tag {% if c.selection_mode == 'NOMINATED_COOPTED' %}tag--muted{% else %}tag--positive{% endif %}">
-          {{ c.selection_label }}
-        </span>
-        <span class="tag tag--muted">{{ c.election_or_cooption_ref }}</span>
-      </div>
+    <article class="card card--committee {{ c.shade_class }}{% if c.selection_mode == 'NOMINATED_COOPTED' %} card--nominated{% endif %}">
+      <div>
+        <div class="badge-row" style="margin-bottom:8px">
+          <span class="tag tag--designation">{{ c.designation_label }}</span>
+          <span class="tag {% if c.selection_mode == 'NOMINATED_COOPTED' %}tag--muted{% else %}tag--positive{% endif %}">
+            {{ c.selection_label }}
+          </span>
+          <span class="tag tag--muted">{{ c.election_or_cooption_ref }}</span>
+        </div>
 
-      <h3 class="card__title">{{ c.full_name }}</h3>
-      <p class="card__meta"><strong>Portfolio:</strong> {{ c.portfolio or 'Not assigned' }}</p>
-      {% if c.public_bio %}
-      <p class="small muted mb-0">{{ c.public_bio }}</p>
-      {% endif %}
+        <div class="card__identity">
+          <h3 class="card__title">{{ c.full_name }}</h3>
+          {% if c.canonical_code %}
+          <span class="tag tag--accent card__house">House {{ c.canonical_code }}</span>
+          {% endif %}
+        </div>
+        <p class="card__meta" style="margin-top:4px; font-weight:500; color:var(--ink-soft)">
+          <strong>Portfolio:</strong> {{ c.portfolio or 'General Executive Desk' }}
+        </p>
+        {% if c.public_bio %}
+        <p class="small muted mb-0" style="margin-top:4px">{{ c.public_bio }}</p>
+        {% endif %}
+      </div>
 
       <dl class="meta">
         <dt>Term start</dt><dd class="mono">{{ c.term_start_date }}</dd>
@@ -158,11 +172,12 @@
 {# ---- Civic works ledger ---- #}
 <section aria-labelledby="ledger-h" style="margin-top:26px">
   <div class="page-head" style="border-bottom-width:1px">
-    <h2 id="ledger-h">Resolution-Linked Civic Works &amp; Manifesto Tracker</h2>
+    <h2 id="ledger-h">Resolution-Linked Notice &amp; Manifesto Tracker</h2>
     <p>Execution stage runs PROPOSED &rarr; APPROVED IN GB/GBM &rarr; IN PROGRESS &rarr;
        COMPLETED &amp; VERIFIED. Each row links to its authorizing Minutes of Meeting.</p>
   </div>
 
+  {% if initiatives %}
   <div class="table-scroll">
     <table class="responsive">
       <thead>
@@ -210,6 +225,14 @@
       </tbody>
     </table>
   </div>
+  {% else %}
+  <div class="panel" style="padding:22px; text-align:center; background:var(--bg-subtle, rgba(0,0,0,0.02)); border:1px dashed var(--border)">
+    <p class="muted mb-0" style="font-size:15px; font-weight:500">
+      Updating in some time &middot; Official General Body resolutions and civic execution projects are being compiled and will be published shortly.
+    </p>
+    <div class="rule-ref" style="margin-top:6px">HRRS Act Sec. 37 &middot; Formal resolution confirmation in progress</div>
+  </div>
+  {% endif %}
 </section>
 
 {# ---- Circulars digest ---- #}

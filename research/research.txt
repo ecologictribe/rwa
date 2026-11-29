@@ -1,0 +1,16 @@
+Service,Number,Purpose
+Police Control Room (Emergency),112,All emergencies (Integrated Haryana ERSS)
+Fire & Rescue,101 / 0172-2560926,"Fire, rescue, evacuation (Panchkula Fire HQ)"
+Ambulance,108 / 102,Medical emergency & patient transport
+Women Helpline,1091 / 181,Women in distress / domestic abuse
+Pinjore Police Station (SHO),01733-231403 / 97299-90502,Local Pinjore police station desk
+ACP Kalka (Sub-Division),01733-222200 / 97299-90500,Sub-divisional police supervision (Pinjore-Kalka)
+Panchkula Police Control Room,0172-2582100,District police control room
+District Disaster / DC Control Room,0172-2566262 / 0172-2561262,Panchkula district emergency & disaster desk
+Nearest Govt. Hospital (SDH Kalka),01733-220891,24x7 Sub-Divisional Hospital emergency (Kalka)
+Local Health Centre (PHC Surajpur / Pinjore),89264-84848 / 01733-230844,Primary health centre (134102)
+Electricity (UHBVN),1912 / 1800-180-1550,"Power outage, line fault, or electrical hazard"
+"Gas Leak (All LPG — Indane, HP, Bharat)",1906,24x7 emergency LPG leakage response
+LPG Customer Service (All Brands),1800-233-3555,Non-emergency cylinder/regulator service
+Municipal Council Kalka-Pinjore,01733-220818,"Civic emergencies, stray cattle, waterlogging, sanitation"
+ 

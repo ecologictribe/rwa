@@ -206,6 +206,49 @@ def _tab_occupancy(request: Request, principal: Principal):
     )
 
 
+@router.get("/units/{unit_id}", response_class=HTMLResponse)
+def unit_dossier(
+    request: Request,
+    unit_id: str,
+    principal: Principal = require_capability("view_dashboard"),
+):
+    unit = db.query_one(
+        "SELECT * FROM units WHERE id = ? OR canonical_code = ?",
+        (unit_id, unit_id),
+    )
+    if not unit:
+        flash(request, "Physical unit record not found.", kind="error")
+        return RedirectResponse(url="/admin?tab=2", status_code=303)
+
+    occupants = db.query_all(
+        "SELECT * FROM users WHERE unit_id = ? ORDER BY admission_date, full_name",
+        (unit["id"],),
+    )
+
+    tickets = db.query_all(
+        """SELECT t.*, u.full_name AS raiser
+           FROM tickets t LEFT JOIN users u ON u.id = t.raised_by
+           WHERE t.unit_id = ? ORDER BY t.created_at DESC""",
+        (unit["id"],),
+    )
+
+    form_x_apps = db.query_all(
+        "SELECT * FROM form_x_applications WHERE flat_id = ? ORDER BY created_at DESC",
+        (unit["canonical_code"],),
+    )
+
+    return render(
+        request,
+        "admin/unit_dossier.html",
+        {
+            "unit": unit,
+            "occupants": occupants,
+            "tickets": tickets,
+            "form_x_apps": form_x_apps,
+        },
+    )
+
+
 def _tab_helpdesk(request: Request, principal: Principal):
     summary = db.query_one(
         """SELECT COUNT(*) AS total,
@@ -370,19 +413,33 @@ def _tab_vault(request: Request, principal: Principal):
 
 
 def _tab_audit(request: Request, principal: Principal):
-    rows = db.query_all(
-        """SELECT al.*, u.full_name AS actor
-           FROM audit_logs al LEFT JOIN users u ON u.id = al.actor_id
-           ORDER BY al.id DESC LIMIT 100"""
-    )
+    try:
+        page = max(1, int(request.query_params.get("audit_page", 1)))
+    except (ValueError, TypeError):
+        page = 1
+    page_size = 50
+
+    base_sql = """SELECT al.*, u.full_name AS actor
+                  FROM audit_logs al LEFT JOIN users u ON u.id = al.actor_id
+                  ORDER BY al.id DESC"""
+    paged = db.paginate_query(base_sql, (), page=page, page_size=page_size)
+
     storage = db.scalar(
         "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()",
         default=0,
     )
+    from .. import audit
+    chain = audit.verify_audit_hash_chain()
     return render(
         request,
         "admin/tabs/audit.html",
-        {"rows": rows, "storage_bytes": storage},
+        {
+            "rows": paged["items"],
+            "pagination": paged,
+            "storage_bytes": storage,
+            "chain_verified": chain.get("verified", False),
+            "total_leaves": chain.get("count", paged["total_count"]),
+        },
     )
 
 
@@ -391,22 +448,91 @@ def _tab_audit(request: Request, principal: Principal):
 # ---------------------------------------------------------------------------
 
 @router.get("/directory", response_class=HTMLResponse)
-def directory(request: Request, q: str = "", principal: Principal = require_capability("enter_directory")):
+def directory(
+    request: Request,
+    q: str = "",
+    status: str = "",
+    page: int = 1,
+    page_size: int = 25,
+    principal: Principal = require_capability("enter_directory"),
+):
     like = f"%{q.strip()}%"
-    rows = db.query_all(
-        """SELECT u.*, un.canonical_code, un.block_tower, un.occupancy_status
-           FROM users u LEFT JOIN units un ON un.id = u.unit_id
-           WHERE u.role != 'SUPER_ADMIN'
-             AND (? = '' OR u.full_name LIKE ? OR un.canonical_code LIKE ?
-                  OR u.mobile_number LIKE ? OR u.email LIKE ?)
-           ORDER BY un.canonical_code, u.full_name""",
-        (q.strip(), like, like, like, like),
-    )
+    where_clauses = ["u.role != 'SUPER_ADMIN'"]
+    params: list = []
+
+    if q.strip():
+        where_clauses.append(
+            "(u.full_name LIKE ? OR un.canonical_code LIKE ? OR u.mobile_number LIKE ? OR u.email LIKE ? OR u.member_serial_no LIKE ?)"
+        )
+        params.extend([like, like, like, like, like])
+
+    if status.strip():
+        where_clauses.append("u.account_status = ?")
+        params.append(status.strip())
+
+    where_sql = " AND ".join(where_clauses)
+    base_sql = f"""SELECT u.*, un.canonical_code, un.block_tower, un.occupancy_status
+                   FROM users u LEFT JOIN units un ON un.id = u.unit_id
+                   WHERE {where_sql}
+                   ORDER BY un.canonical_code, u.full_name"""
+
+    paged = db.paginate_query(base_sql, params, page=page, page_size=page_size)
+
     return render(
         request,
         "admin/directory.html",
-        {"rows": rows, "q": q, "statuses": ["PENDING", "ACTIVE", "SUSPENDED", "CEASED"]},
+        {
+            "rows": paged["items"],
+            "pagination": paged,
+            "q": q,
+            "selected_status": status,
+            "statuses": ["PENDING", "ACTIVE", "SUSPENDED", "CEASED"],
+        },
     )
+
+
+@router.get("/directory/suggest", response_class=HTMLResponse)
+def directory_suggest(
+    request: Request,
+    q: str = "",
+    principal: Principal = require_capability("enter_directory"),
+):
+    """HTMX live auto-suggest endpoint returning top 6 matching member cards."""
+    q_clean = q.strip()
+    if len(q_clean) < 2:
+        return HTMLResponse("")
+
+    like = f"%{q_clean}%"
+    matches = db.query_all(
+        """SELECT u.id, u.full_name, u.member_serial_no, u.mobile_number, u.email,
+                  un.canonical_code, u.membership_category
+           FROM users u LEFT JOIN units un ON un.id = u.unit_id
+           WHERE u.role != 'SUPER_ADMIN'
+             AND (u.full_name LIKE ? OR un.canonical_code LIKE ? OR u.mobile_number LIKE ? OR u.email LIKE ? OR u.member_serial_no LIKE ?)
+           ORDER BY un.canonical_code, u.full_name
+           LIMIT 6""",
+        (like, like, like, like, like),
+    )
+
+    if not matches:
+        return HTMLResponse("<div style='padding:8px 12px; font-size:12px; color:var(--ink-soft)'>No members found</div>")
+
+    items_html = []
+    for m in matches:
+        cat_badge = f"<span class='tag tag--positive' style='font-size:9px'>{m['membership_category'].title()}</span>" if m.get("membership_category") in ("ASSOCIATE", "TENURE") else ""
+        serial = f"#{m['member_serial_no']}" if m.get("member_serial_no") else ""
+        unit_str = f"House {m['canonical_code']}" if m.get("canonical_code") else "No Unit"
+        items_html.append(f"""
+            <a href="/admin/directory/{m['id']}" style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-bottom:1px solid var(--border-soft); color:inherit; text-decoration:none; font-size:13px">
+              <div>
+                <strong>{m['full_name']}</strong> <span class="mono small muted">{serial}</span> {cat_badge}
+                <div class="small muted" style="font-size:11px">{m['mobile_number']} &middot; {m['email']}</div>
+              </div>
+              <div class="mono small" style="font-weight:600; color:var(--accent)">{unit_str} &rarr;</div>
+            </a>
+        """)
+
+    return HTMLResponse(f"<div style='background:var(--bg-panel); border:1px solid var(--border); box-shadow:0 4px 12px rgba(0,0,0,0.1); border-radius:4px; max-width:500px'>{''.join(items_html)}</div>")
 
 
 @router.post("/directory/bulk", response_class=HTMLResponse)
@@ -562,7 +688,13 @@ def directory_update(
 
 @router.get("/directory/create", response_class=HTMLResponse)
 def member_create_form(request: Request, principal: Principal = require_capability("enter_directory")):
-    units = db.query_all("SELECT id, canonical_code, block_tower, unit_number FROM units ORDER BY canonical_code")
+    units = db.query_all(
+        """SELECT id, canonical_code, block_tower, unit_number FROM units
+           ORDER BY
+             CASE WHEN canonical_code GLOB '[0-9]*' THEN 0 ELSE 1 END,
+             CAST(canonical_code AS INTEGER),
+             canonical_code"""
+    )
     return render(
         request,
         "admin/member_create.html",
@@ -688,13 +820,19 @@ def member_create_submit(
     )
 
     if unit_id:
+        edge_lbl = "TENANT_OF" if membership_category in ("ASSOCIATE", "TENURE") else "RESIDES_IN"
         db.execute(
             """INSERT INTO graph_edges (id, society_id, source_type, source_id,
                edge_label, target_type, target_id, metadata, created_at)
                VALUES (?,?,?,?,?,?,?,?,?)""",
-            (db.new_id(), soc_id, "USER", user_id, "RESIDES_IN",
+            (db.new_id(), soc_id, "USER", user_id, edge_lbl,
              "UNIT", unit_id, db.to_json({}), db.utcnow()),
         )
+        if membership_category in ("ASSOCIATE", "TENURE"):
+            db.execute(
+                "UPDATE units SET occupancy_status = 'TENANT_OCCUPIED' WHERE id = ? AND occupancy_status = 'VACANT'",
+                (unit_id,),
+            )
 
     _sync_society_member_count()
 
@@ -713,13 +851,80 @@ def member_create_submit(
     return RedirectResponse(url="/admin/directory", status_code=303)
 
 
+@router.get("/directory/{user_id}", response_class=HTMLResponse)
+def member_dossier(
+    request: Request,
+    user_id: str,
+    principal: Principal = require_capability("enter_directory"),
+):
+    user = db.query_one(
+        """SELECT u.*, un.canonical_code, un.block_tower, un.unit_number,
+                  un.unit_type, un.occupancy_status, un.parking_slot
+           FROM users u LEFT JOIN units un ON un.id = u.unit_id
+           WHERE u.id = ?""",
+        (user_id,),
+    )
+    if not user:
+        flash(request, "Member record not found.", kind="error")
+        return RedirectResponse(url="/admin/directory", status_code=303)
+
+    user["decls"] = db.from_json(user.get("sec16_declarations"), {})
+    user["fee_info"] = db.from_json(user.get("fee_instrument_ref"), {})
+
+    form_x = db.query_one(
+        """SELECT * FROM form_x_applications
+           WHERE (email = ? OR mobile_number = ?)
+           ORDER BY created_at DESC LIMIT 1""",
+        (user.get("email"), user.get("mobile_number")),
+    )
+
+    committee = db.query_one(
+        "SELECT * FROM committee_members WHERE user_id = ? AND is_active = 1",
+        (user_id,),
+    )
+
+    tickets = db.query_all(
+        """SELECT t.*, un.canonical_code
+           FROM tickets t LEFT JOIN units un ON un.id = t.unit_id
+           WHERE t.raised_by = ? ORDER BY t.created_at DESC""",
+        (user_id,),
+    )
+
+    audit_slice = db.query_all(
+        """SELECT al.*, u.full_name AS actor
+           FROM audit_logs al LEFT JOIN users u ON u.id = al.actor_id
+           WHERE (al.entity_type = 'user' AND al.entity_id = ?)
+              OR (al.actor_id = ?)
+           ORDER BY al.id DESC LIMIT 20""",
+        (user_id, user_id),
+    )
+
+    return render(
+        request,
+        "admin/member_dossier.html",
+        {
+            "member": user,
+            "form_x": form_x,
+            "committee": committee,
+            "tickets": tickets,
+            "audit_slice": audit_slice,
+        },
+    )
+
+
 @router.get("/directory/{user_id}/edit", response_class=HTMLResponse)
 def member_edit_form(request: Request, user_id: str, principal: Principal = require_capability("enter_directory")):
     member = db.query_one("SELECT * FROM users WHERE id = ?", (user_id,))
     if not member:
         flash(request, "Member not found.", kind="error")
         return RedirectResponse(url="/admin/directory", status_code=303)
-    units = db.query_all("SELECT id, canonical_code, block_tower, unit_number FROM units ORDER BY canonical_code")
+    units = db.query_all(
+        """SELECT id, canonical_code, block_tower, unit_number FROM units
+           ORDER BY
+             CASE WHEN canonical_code GLOB '[0-9]*' THEN 0 ELSE 1 END,
+             CAST(canonical_code AS INTEGER),
+             canonical_code"""
+    )
     return render(
         request,
         "admin/member_edit.html",
@@ -1064,16 +1269,18 @@ def admission_approve(request: Request, app_id: str,
         )
 
         if unit:
+            edge_lbl = "TENANT_OF" if row["membership_category"] in ("ASSOCIATE", "TENURE") else "RESIDES_IN"
             conn.execute(
                 """INSERT INTO graph_edges (id, society_id, graph_domain, source_type, source_id,
                    edge_label, target_type, target_id, metadata, valid_from)
                    VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (db.new_id(), soc_id, "SOCIETY_ENTITY", "USER", user_id,
-                 "RESIDES_IN", "UNIT", unit["id"], db.to_json({}), today.isoformat()),
+                 edge_lbl, "UNIT", unit["id"], db.to_json({}), today.isoformat()),
             )
+            target_occ = "TENANT_OCCUPIED" if row["membership_category"] in ("ASSOCIATE", "TENURE") else "OWNER_OCCUPIED"
             conn.execute(
-                "UPDATE units SET occupancy_status = 'OWNER_OCCUPIED' WHERE id = ? AND occupancy_status = 'VACANT'",
-                (unit["id"],),
+                "UPDATE units SET occupancy_status = ? WHERE id = ? AND occupancy_status = 'VACANT'",
+                (target_occ, unit["id"]),
             )
 
         _sync_society_member_count(conn)
@@ -1327,32 +1534,81 @@ def announcement_edit_submit(
 # ---------------------------------------------------------------------------
 
 @router.get("/tickets", response_class=HTMLResponse)
-def tickets_admin(request: Request, status: str = "",
-                  principal: Principal = require_capability("log_walkin_ticket")):
+def tickets_admin(
+    request: Request,
+    status: str = "",
+    page: int = 1,
+    page_size: int = 20,
+    principal: Principal = require_capability("log_walkin_ticket"),
+):
     where = "1=1"
     params: list = []
     if status:
         where = "t.status = ?"
         params.append(status)
-    rows = db.query_all(
-        f"""SELECT t.*, un.canonical_code, u.full_name AS raiser,
+    base_sql = f"""SELECT t.*, un.canonical_code, u.full_name AS raiser,
                    a.full_name AS assignee
             FROM tickets t
             LEFT JOIN units un ON un.id = t.unit_id
             JOIN users u ON u.id = t.raised_by
             LEFT JOIN users a ON a.id = t.assigned_to
             WHERE {where}
-            ORDER BY t.created_at DESC LIMIT 100""",
-        params,
-    )
-    for r in rows:
+            ORDER BY CASE t.priority WHEN 'URGENT' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 ELSE 4 END,
+                     t.created_at DESC"""
+    paged = db.paginate_query(base_sql, params, page=page, page_size=page_size)
+    for r in paged["items"]:
         r["work_log"] = db.from_json(r["work_log"], [])
     return render(
         request,
         "admin/tickets.html",
-        {"rows": rows, "active_status": status,
-         "statuses": ["OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "AWAITING_CONFIRMATION",
-                      "RESOLVED", "REOPENED"]},
+        {
+            "rows": paged["items"],
+            "pagination": paged,
+            "active_status": status,
+            "statuses": ["OPEN", "ACKNOWLEDGED", "IN_PROGRESS", "AWAITING_CONFIRMATION",
+                         "RESOLVED", "REOPENED"],
+        },
+    )
+
+
+@router.get("/tickets/{ticket_id}", response_class=HTMLResponse)
+def ticket_dossier(
+    request: Request,
+    ticket_id: str,
+    principal: Principal = require_capability("log_walkin_ticket"),
+):
+    ticket = db.query_one(
+        """SELECT t.*, un.canonical_code, un.block_tower, un.unit_number,
+                  u.full_name AS raiser, u.email AS raiser_email, u.mobile_number AS raiser_mobile,
+                  a.full_name AS assignee
+           FROM tickets t
+           LEFT JOIN units un ON un.id = t.unit_id
+           JOIN users u ON u.id = t.raised_by
+           LEFT JOIN users a ON a.id = t.assigned_to
+           WHERE t.id = ? OR t.ticket_number = ?""",
+        (ticket_id, ticket_id),
+    )
+    if not ticket:
+        flash(request, "Helpdesk ticket record not found.", kind="error")
+        return RedirectResponse(url="/admin/tickets", status_code=303)
+
+    work_log = db.from_json(ticket.get("work_log"), [])
+
+    related_tickets = []
+    if ticket.get("unit_id"):
+        related_tickets = db.query_all(
+            "SELECT * FROM tickets WHERE unit_id = ? AND id != ? ORDER BY created_at DESC LIMIT 5",
+            (ticket["unit_id"], ticket["id"]),
+        )
+
+    return render(
+        request,
+        "admin/ticket_dossier.html",
+        {
+            "ticket": ticket,
+            "work_log": work_log,
+            "related_tickets": related_tickets,
+        },
     )
 
 
@@ -1585,10 +1841,13 @@ def initiatives_admin(request: Request, principal: Principal = require_capabilit
         """SELECT cm.id, cm.designation, u.full_name FROM committee_members cm
            JOIN users u ON u.id = cm.user_id WHERE cm.is_active = 1"""
     )
+    vault_docs = db.query_all(
+        "SELECT id, title, meeting_date FROM documents WHERE doc_category IN ('GBM_MINUTES','EGM_MINUTES','MANAGEMENT_COMMITTEE') ORDER BY meeting_date DESC LIMIT 20"
+    )
     return render(
         request,
         "admin/initiatives.html",
-        {"rows": rows, "committee": committee,
+        {"rows": rows, "committee": committee, "vault_docs": vault_docs,
          "statuses": ["PROPOSED", "APPROVED", "IN_PROGRESS", "COMPLETED"]},
     )
 
@@ -1927,6 +2186,54 @@ def vault_version_download(
 
 
 # ---------------------------------------------------------------------------
+# Full-Page Document & Meeting Dossier (SCREEN S_DOCUMENT_DOSSIER)
+# ---------------------------------------------------------------------------
+
+@router.get("/vault/{doc_id}", response_class=HTMLResponse)
+def document_dossier(
+    request: Request,
+    doc_id: str,
+    principal: Principal = require_capability("view_dashboard"),
+):
+    """Full-page statutory inspection dossier for an archival document or MoM (Sec. 37)."""
+    doc = db.query_one("SELECT * FROM documents WHERE id = ?", (doc_id,))
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    society = db.query_one("SELECT * FROM societies LIMIT 1") or {}
+    versions = db.query_all(
+        "SELECT * FROM document_versions WHERE document_id = ? ORDER BY version_number DESC",
+        (doc_id,),
+    )
+    initiatives = db.query_all(
+        """SELECT * FROM committee_initiatives
+           WHERE authorizing_document_id = ?
+           ORDER BY created_at DESC""",
+        (doc_id,),
+    )
+    audit_trail = db.query_all(
+        """SELECT al.*, u.full_name AS actor_name
+           FROM audit_logs al
+           LEFT JOIN users u ON u.id = al.actor_id
+           WHERE al.entity_id = ? OR al.diff_payload LIKE ?
+           ORDER BY al.created_at DESC LIMIT 20""",
+        (doc_id, f"%{doc_id}%"),
+    )
+
+    return render(
+        request,
+        "admin/document_dossier.html",
+        {
+            "doc": doc,
+            "society": society,
+            "versions": versions,
+            "initiatives": initiatives,
+            "audit_trail": audit_trail,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
 # Statutory exports with Rule 23 two-signatory endorsement (spec 5.1)
 # ---------------------------------------------------------------------------
 
@@ -2091,3 +2398,349 @@ def export_audit_csv(principal: Principal = require_capability("view_audit")):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+# ---------------------------------------------------------------------------
+# Verified Service Providers -- Admin Moderation & Verification Desk
+# ---------------------------------------------------------------------------
+
+SERVICE_TRADES_ADMIN = {
+    "ELECTRICIAN": "Electrician & Inverter",
+    "PLUMBER": "Plumber & Sanitary",
+    "MASON": "Mason & Civil Works",
+    "CARPENTER": "Carpenter & Wood Work",
+    "APPLIANCE_REPAIR": "Appliance Repair",
+    "AC_REFRIGERATION": "AC & Refrigeration",
+    "RO_PURIFIER": "RO Water Purifier",
+    "WELDER_FABRICATOR": "Welder & Gate Fabrication",
+    "PAINTER": "Painter & Waterproofing",
+    "GARDENER": "Gardener & Lawn Care",
+    "SANITATION": "Sanitation & Cleaning",
+}
+
+
+@router.get("/services", response_class=HTMLResponse)
+def admin_services_desk(
+    request: Request,
+    status_filter: str = "ALL",
+    trade_filter: str = "ALL",
+    principal: Principal = require_capability("view_dashboard"),
+):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    where = "sp.society_id = ?"
+    params = [society["id"]]
+
+    if status_filter != "ALL":
+        where += " AND sp.status = ?"
+        params.append(status_filter)
+
+    if trade_filter != "ALL":
+        where += " AND sp.trade = ?"
+        params.append(trade_filter)
+
+    providers = db.query_all(
+        f"""SELECT sp.*, u.full_name as verifier_name
+            FROM service_providers sp
+            LEFT JOIN users u ON u.id = sp.verified_by_user_id
+            WHERE {where}
+            ORDER BY CASE sp.status WHEN 'PENDING_VERIFICATION' THEN 1 WHEN 'ACTIVE' THEN 2 ELSE 3 END,
+                     sp.created_at DESC""",
+        params,
+    )
+
+    stats = {
+        "total": db.scalar("SELECT COUNT(*) FROM service_providers WHERE society_id = ?", (society["id"],), default=0),
+        "active": db.scalar("SELECT COUNT(*) FROM service_providers WHERE society_id = ? AND status = 'ACTIVE'", (society["id"],), default=0),
+        "pending": db.scalar("SELECT COUNT(*) FROM service_providers WHERE society_id = ? AND status = 'PENDING_VERIFICATION'", (society["id"],), default=0),
+        "verified": db.scalar("SELECT COUNT(*) FROM service_providers WHERE society_id = ? AND is_verified = 1", (society["id"],), default=0),
+        "reviews": db.scalar("SELECT COUNT(*) FROM service_reviews WHERE society_id = ?", (society["id"],), default=0),
+    }
+
+    return render(
+        request,
+        "admin/services.html",
+        {
+            "society": society,
+            "providers": providers,
+            "stats": stats,
+            "trades": SERVICE_TRADES_ADMIN,
+            "status_filter": status_filter,
+            "trade_filter": trade_filter,
+        },
+    )
+
+
+@router.post("/services/{provider_id}/verify", response_class=HTMLResponse)
+def admin_verify_service_provider(
+    request: Request,
+    provider_id: str,
+    badge: str = Form("SOCIETY_VERIFIED"),
+    principal: Principal = require_capability("view_dashboard"),
+):
+    provider = db.query_one("SELECT * FROM service_providers WHERE id = ?", (provider_id,))
+    if not provider:
+        raise HTTPException(status_code=404, detail="Service provider not found")
+
+    now_iso = db.utcnow()
+    db.execute(
+        """UPDATE service_providers SET
+            is_verified = 1,
+            status = 'ACTIVE',
+            verification_badge = ?,
+            verified_by_user_id = ?,
+            verified_at = ?,
+            updated_at = ?
+           WHERE id = ?""",
+        (badge, principal.id, now_iso, now_iso, provider_id),
+    )
+
+    audit.log(
+        action="SERVICE_PROVIDER_VERIFIED",
+        rule_ref="ADMIN_SERVICE_PROVIDER_VERIFICATION",
+        entity_type="service_provider",
+        entity_id=provider_id,
+        actor_id=principal.id,
+        diff={"is_verified": {"old_value": 0, "new_value": 1}, "badge": {"old_value": provider["verification_badge"], "new_value": badge}},
+        society_id=provider["society_id"],
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(request, f"Service provider '{provider['name']}' has been verified and published to the directory.")
+    return RedirectResponse(url="/admin/services", status_code=303)
+
+
+@router.post("/services/{provider_id}/status", response_class=HTMLResponse)
+def admin_toggle_service_provider_status(
+    request: Request,
+    provider_id: str,
+    new_status: str = Form(...),
+    principal: Principal = require_capability("view_dashboard"),
+):
+    provider = db.query_one("SELECT * FROM service_providers WHERE id = ?", (provider_id,))
+    if not provider:
+        raise HTTPException(status_code=404, detail="Service provider not found")
+
+    now_iso = db.utcnow()
+    db.execute(
+        "UPDATE service_providers SET status = ?, updated_at = ? WHERE id = ?",
+        (new_status, now_iso, provider_id),
+    )
+
+    audit.log(
+        action="SERVICE_PROVIDER_STATUS_CHANGE",
+        rule_ref="ADMIN_SERVICE_PROVIDER_MODERATION",
+        entity_type="service_provider",
+        entity_id=provider_id,
+        actor_id=principal.id,
+        diff={"status": {"old_value": provider["status"], "new_value": new_status}},
+        society_id=provider["society_id"],
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(request, f"Provider '{provider['name']}' status updated to {new_status}.")
+    return RedirectResponse(url="/admin/services", status_code=303)
+
+
+@router.get("/services/new", response_class=HTMLResponse)
+def admin_service_provider_new(
+    request: Request,
+    principal: Principal = require_capability("view_dashboard"),
+):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    return render(
+        request,
+        "admin/service_form.html",
+        {
+            "society": society,
+            "provider": None,
+            "trades": SERVICE_TRADES_ADMIN,
+            "errors": {},
+        },
+    )
+
+
+@router.post("/services/new", response_class=HTMLResponse)
+def admin_service_provider_create(
+    request: Request,
+    name: str = Form(...),
+    trade: str = Form(...),
+    mobile_number: str = Form(...),
+    alternate_phone: str = Form(""),
+    whatsapp_number: str = Form(""),
+    service_area: str = Form("Aanchal Vihar, Lohgarh, Pinjore"),
+    experience_years: str = Form("1"),
+    daily_availability: str = Form("08:00 - 20:00 (Daily)"),
+    status: str = Form("ACTIVE"),
+    is_verified: str = Form("1"),
+    verification_badge: str = Form("SOCIETY_VERIFIED"),
+    recommended_by_name: str = Form("Governing Body"),
+    recommended_by_house: str = Form("RWA Office"),
+    initial_notes: str = Form(""),
+    principal: Principal = require_capability("view_dashboard"),
+):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    clean_mob = mobile_number.replace(" ", "").replace("-", "").replace("+", "")
+    clean_wa = whatsapp_number.replace(" ", "").replace("-", "").replace("+", "") or clean_mob
+
+    prov_id = db.new_id()
+    now_iso = db.utcnow()
+    verified_flag = 1 if is_verified == "1" else 0
+    trade_label = SERVICE_TRADES_ADMIN.get(trade, trade.title())
+
+    try:
+        exp = int(experience_years.strip())
+    except ValueError:
+        exp = 1
+
+    db.execute(
+        """INSERT INTO service_providers (
+            id, society_id, name, trade, trade_label, mobile_number,
+            alternate_phone, whatsapp_number, service_area, experience_years,
+            daily_availability, status, is_verified, verification_badge,
+            verified_by_user_id, verified_at, recommended_by_name,
+            recommended_by_house, initial_notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            prov_id, society["id"], name.strip(), trade, trade_label, clean_mob,
+            alternate_phone.strip() or None, clean_wa, service_area.strip(), exp,
+            daily_availability.strip(), status, verified_flag,
+            verification_badge if verified_flag else None,
+            principal.id if verified_flag else None, now_iso if verified_flag else None,
+            recommended_by_name.strip(), recommended_by_house.strip(), initial_notes.strip() or None,
+            now_iso, now_iso
+        ),
+    )
+
+    audit.log(
+        action="SERVICE_PROVIDER_CREATE_ADMIN",
+        rule_ref="ADMIN_SERVICE_PROVIDER_MANAGEMENT",
+        entity_type="service_provider",
+        entity_id=prov_id,
+        actor_id=principal.id,
+        diff={"name": {"old_value": None, "new_value": name.strip()}},
+        society_id=society["id"],
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(request, f"New service provider '{name.strip()}' added successfully.")
+    return RedirectResponse(url="/admin/services", status_code=303)
+
+
+@router.get("/services/{provider_id}/edit", response_class=HTMLResponse)
+def admin_service_provider_edit(
+    request: Request,
+    provider_id: str,
+    principal: Principal = require_capability("view_dashboard"),
+):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    provider = db.query_one("SELECT * FROM service_providers WHERE id = ?", (provider_id,))
+    if not provider:
+        raise HTTPException(status_code=404, detail="Provider not found")
+
+    return render(
+        request,
+        "admin/service_form.html",
+        {
+            "society": society,
+            "provider": provider,
+            "trades": SERVICE_TRADES_ADMIN,
+            "errors": {},
+        },
+    )
+
+
+@router.post("/services/{provider_id}/edit", response_class=HTMLResponse)
+def admin_service_provider_update(
+    request: Request,
+    provider_id: str,
+    name: str = Form(...),
+    trade: str = Form(...),
+    mobile_number: str = Form(...),
+    alternate_phone: str = Form(""),
+    whatsapp_number: str = Form(""),
+    service_area: str = Form("Aanchal Vihar, Lohgarh, Pinjore"),
+    experience_years: str = Form("1"),
+    daily_availability: str = Form("08:00 - 20:00 (Daily)"),
+    status: str = Form("ACTIVE"),
+    is_verified: str = Form("0"),
+    verification_badge: str = Form(""),
+    recommended_by_name: str = Form(""),
+    recommended_by_house: str = Form(""),
+    initial_notes: str = Form(""),
+    principal: Principal = require_capability("view_dashboard"),
+):
+    provider = db.query_one("SELECT * FROM service_providers WHERE id = ?", (provider_id,))
+    if not provider:
+        raise HTTPException(status_code=404, detail="Provider not found")
+
+    clean_mob = mobile_number.replace(" ", "").replace("-", "").replace("+", "")
+    clean_wa = whatsapp_number.replace(" ", "").replace("-", "").replace("+", "") or clean_mob
+    verified_flag = 1 if is_verified == "1" else 0
+    trade_label = SERVICE_TRADES_ADMIN.get(trade, trade.title())
+    now_iso = db.utcnow()
+
+    try:
+        exp = int(experience_years.strip())
+    except ValueError:
+        exp = 1
+
+    db.execute(
+        """UPDATE service_providers SET
+            name = ?, trade = ?, trade_label = ?, mobile_number = ?,
+            alternate_phone = ?, whatsapp_number = ?, service_area = ?,
+            experience_years = ?, daily_availability = ?, status = ?,
+            is_verified = ?, verification_badge = ?, recommended_by_name = ?,
+            recommended_by_house = ?, initial_notes = ?, updated_at = ?
+           WHERE id = ?""",
+        (
+            name.strip(), trade, trade_label, clean_mob,
+            alternate_phone.strip() or None, clean_wa, service_area.strip(),
+            exp, daily_availability.strip(), status, verified_flag,
+            verification_badge if verified_flag else None,
+            recommended_by_name.strip() or None, recommended_by_house.strip() or None,
+            initial_notes.strip() or None, now_iso, provider_id
+        ),
+    )
+
+    audit.log(
+        action="SERVICE_PROVIDER_UPDATE_ADMIN",
+        rule_ref="ADMIN_SERVICE_PROVIDER_MANAGEMENT",
+        entity_type="service_provider",
+        entity_id=provider_id,
+        actor_id=principal.id,
+        diff={"name": {"old_value": provider["name"], "new_value": name.strip()}},
+        society_id=provider["society_id"],
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(request, f"Provider '{name.strip()}' updated successfully.")
+    return RedirectResponse(url="/admin/services", status_code=303)
+
+
+@router.post("/services/reviews/{review_id}/delete", response_class=HTMLResponse)
+def admin_delete_service_review(
+    request: Request,
+    review_id: str,
+    principal: Principal = require_capability("view_dashboard"),
+):
+    review = db.query_one("SELECT * FROM service_reviews WHERE id = ?", (review_id,))
+    if not review:
+        raise HTTPException(status_code=404, detail="Review not found")
+
+    provider_id = review["provider_id"]
+    db.execute("DELETE FROM service_reviews WHERE id = ?", (review_id,))
+
+    # Recalculate
+    agg = db.query_one(
+        "SELECT COUNT(*) as count, AVG(rating_overall) as avg_score FROM service_reviews WHERE provider_id = ? AND is_approved = 1",
+        (provider_id,),
+    )
+    new_count = agg["count"] or 0
+    new_avg = round(agg["avg_score"] or 0.0, 1)
+    db.execute(
+        "UPDATE service_providers SET rating_avg = ?, rating_count = ?, updated_at = ? WHERE id = ?",
+        (new_avg, new_count, db.utcnow(), provider_id),
+    )
+
+    flash(request, "Review removed by administrator.")
+    return RedirectResponse(url=f"/services/{provider_id}", status_code=303)

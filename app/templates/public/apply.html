@@ -23,13 +23,13 @@
 </div>
 {% endif %}
 
-<form method="post" action="/apply" enctype="multipart/form-data" class="panel" novalidate>
+<form method="post" action="/apply" enctype="multipart/form-data" class="panel panel--flush" novalidate>
   <div class="panel__head">
     <h2>Part A &mdash; Personal Particulars</h2>
     <span class="rule-ref">Rule 11(1) (Form-X) &amp; Rule 12 (Form-XII)</span>
   </div>
   <div class="panel__body">
-    <div class="field-row">
+    <div class="field-row field-row--2">
       <div class="field">
         <label for="applicant_name">Applicant full legal name *</label>
         <input type="text" id="applicant_name" name="applicant_name" required minlength="3"
@@ -45,7 +45,7 @@
       </div>
     </div>
 
-    <div class="field-row">
+    <div class="field-row field-row--2">
       <div class="field">
         <label for="date_of_birth">Date of birth *</label>
         <input type="date" id="date_of_birth" name="date_of_birth" required
@@ -61,55 +61,63 @@
           <option value="">-- select --</option>
           {% for key, label in categories.items() %}
           <option value="{{ key }}" {% if values.get('membership_category') == key %}selected{% endif %}>
-            {{ label }}
+            {{ label }}{% if key in ('ASSOCIATE', 'TENURE') %} (Tenants / Leaseholders){% elif key == 'ORDINARY' %} (Property Owners){% endif %}
           </option>
           {% endfor %}
         </select>
-        <p class="field__hint">Categories registered under the bye-laws. (Sec. 15)</p>
+        <p class="field__hint">
+          Property owners select <strong>Ordinary</strong>. Tenants / leaseholders select <strong>Associate</strong> or <strong>Tenure</strong> for facility access, parking registration &amp; resident helpdesk (HRRS Act Sec. 14 &amp; 15).
+        </p>
       </div>
     </div>
 
-    <div class="field-row">
+    <div class="field-row field-row--3">
       <div class="field">
-        <label for="aadhaar_number">Aadhaar number (Optional)</label>
-        <input type="text" id="aadhaar_number" name="aadhaar_number" maxlength="14"
+        <label for="aadhaar_number">Aadhaar Number (12 Digits) *</label>
+        <input type="text" id="aadhaar_number" name="aadhaar_number" maxlength="14" required
                pattern="[0-9 ]{12,14}" inputmode="numeric"
                value="{{ values.get('aadhaar_number','') }}" placeholder="e.g. 1234 5678 9012">
-        <p class="field__hint">Optional at application; statutory KYC credentials under Sec. 21(5) &amp; Haryana portal master.</p>
+        <p class="field__hint">Mandatory 12-digit Aadhaar UID for statutory KYC credentials under Sec. 21(5).</p>
       </div>
       <div class="field">
-        <label for="qualification">Educational qualification (Optional)</label>
-        <input type="text" id="qualification" name="qualification"
-               value="{{ values.get('qualification','') }}" placeholder="e.g. Graduate / CA / Doctor">
-        <p class="field__hint">Haryana portal KYC master particulars under Sec. 21(5).</p>
+        <label for="qualification">Educational / Professional Qualification *</label>
+        <input type="text" id="qualification" name="qualification" list="qualifications_list" required
+               value="{{ values.get('qualification','') }}" placeholder="Select or type qualification...">
+        <datalist id="qualifications_list">
+          {% for q in qualifications %}
+          <option value="{{ q }}"></option>
+          {% endfor %}
+        </datalist>
+        <p class="field__hint">Mandatory degree / trade selection under Society Bye-laws (Sec. 21(5)).</p>
       </div>
       <div class="field">
-        <label for="occupation">Occupation</label>
-        <input type="text" id="occupation" name="occupation"
-               value="{{ values.get('occupation','') }}" placeholder="e.g. Service / Business">
+        <label for="occupation">Occupation *</label>
+        <input type="text" id="occupation" name="occupation" list="occupations_list" required
+               value="{{ values.get('occupation','') }}" placeholder="Select or type occupation...">
+        <datalist id="occupations_list">
+          {% for occ in occupations %}
+          <option value="{{ occ }}"></option>
+          {% endfor %}
+        </datalist>
+        <p class="field__hint">Select from pre-filled designations or type custom.</p>
       </div>
     </div>
 
-    <hr class="soft">
-
-    <div class="panel__head" style="border-top:1px solid var(--border); margin:-14px -14px 14px">
+    <div class="panel__subhead">
       <h2>Part B &mdash; Unit &amp; Contact (Login Credential Triad)</h2>
       <span class="rule-ref">No SMS OTP</span>
     </div>
 
-    <div class="field-row">
+    <div class="field-row field-row--3">
       <div class="field">
-        <label for="flat_id">Flat / house / plot ID *</label>
+        <label for="flat_id">House No. (3 to 838) *</label>
         <select id="flat_id" name="flat_id" required>
-          <option value="">-- select your unit --</option>
+          <option value="">-- select house number --</option>
           {% for u in units %}
-          <option value="{{ u.canonical_code }}" {% if values.get('flat_id') == u.canonical_code %}selected{% endif %}>
-            {{ u.canonical_code }}{% if u.occupancy_status == 'VACANT' %} (vacant){% endif %}
-          </option>
+          <option value="{{ u.canonical_code }}" {% if values.get('flat_id') == u.canonical_code %}selected{% endif %}>{{ u.canonical_code }}</option>
           {% endfor %}
         </select>
-        <p class="field__hint">Maps to the society property master; joint / co-owner
-           status is flagged per bye-laws. (Sec. 18(1), Sec. 21(5))</p>
+        <p class="field__hint">Select from society's registered house numbers (3 to 838) under property master (Sec. 18(1), Sec. 21(5)).</p>
       </div>
       <div class="field">
         <label for="mobile_number">Mobile number *</label>
@@ -142,59 +150,71 @@
     </div>
 
     <div class="field">
-      <label for="proof">Identity / address proof attachment</label>
+      <label for="proof">Identity / address proof or Rent Agreement attachment</label>
       <input type="file" id="proof" name="proof" accept=".pdf,.jpg,.jpeg,.png">
-      <p class="field__hint">PDF, JPG or PNG. Metadata is stored for statutory
-         verification; EXIF GPS is stripped on upload. (Sec. 21(5), spec 9.1)</p>
+      <p class="field__hint">PDF, JPG or PNG. Owners attach Aadhaar/Sale Deed/Allotment letter; Tenants attach Rent Agreement / Lease Deed. Metadata is stored for statutory verification; EXIF GPS is stripped on upload. (Sec. 21(5), spec 9.1)</p>
     </div>
 
-    <hr class="soft">
-
-    <div class="panel__head" style="border-top:1px solid var(--border); margin:-14px -14px 14px">
+    <div class="panel__subhead">
       <h2>Part C &mdash; Non-Cash Fee Instrument</h2>
       <span class="tag tag--accent">Rule 11(1): cash prohibited</span>
     </div>
 
     <div class="alert">
-      <p class="alert__title">Bank instrument only</p>
+      <p class="alert__title">Bank &amp; Digital Payment Instrument Only</p>
       <p class="mb-0">
-        The admission fee must be paid from the applicant's own bank account by
-        cheque, demand draft or pay order. <strong>Cash is strictly disabled</strong>
-        and any cash selection is rejected server-side.
+        The admission fee must be paid from the applicant's own bank account via
+        <strong>UPI / QR Code</strong>, <strong>Online Payment / Netbanking (NEFT / RTGS / IMPS)</strong>,
+        <strong>Cheque</strong>, <strong>Demand Draft</strong> or <strong>Pay Order</strong>.
+        <strong>Cash is strictly prohibited under Rule 11(1)</strong> and any cash submission is rejected server-side.
       </p>
     </div>
 
-    <div class="field-row">
+    <div class="field-row field-row--2">
       <div class="field">
-        <label for="fee_instrument_type">Instrument type *</label>
+        <label for="fee_instrument_type">Instrument Type *</label>
         <select id="fee_instrument_type" name="fee_instrument_type" required>
-          <option value="">-- select --</option>
+          <option value="">-- select payment mode --</option>
+          <option value="UPI_QR" {% if values.get('fee_instrument_type') == 'UPI_QR' %}selected{% endif %}>UPI / QR Code Payment</option>
+          <option value="ONLINE_TRANSFER" {% if values.get('fee_instrument_type') == 'ONLINE_TRANSFER' %}selected{% endif %}>Online Payment / Netbanking (NEFT / RTGS / IMPS)</option>
           <option value="CHEQUE" {% if values.get('fee_instrument_type') == 'CHEQUE' %}selected{% endif %}>Cheque</option>
           <option value="DEMAND_DRAFT" {% if values.get('fee_instrument_type') == 'DEMAND_DRAFT' %}selected{% endif %}>Demand Draft</option>
           <option value="PAY_ORDER" {% if values.get('fee_instrument_type') == 'PAY_ORDER' %}selected{% endif %}>Pay Order</option>
         </select>
-        <p class="field__hint">The cash option does not exist in this form.</p>
+        <p class="field__hint">Non-cash cashless payment mode per Rule 11(1).</p>
       </div>
+
       <div class="field">
-        <label for="fee_instrument_number">Instrument number *</label>
+        <label for="fee_instrument_number">Transaction Ref / UTR / Cheque No. *</label>
         <input type="text" id="fee_instrument_number" name="fee_instrument_number" required minlength="3"
-               value="{{ values.get('fee_instrument_number','') }}" placeholder="001234">
-      </div>
-      <div class="field">
-        <label for="fee_instrument_bank">Issuing bank *</label>
-        <input type="text" id="fee_instrument_bank" name="fee_instrument_bank" required minlength="2"
-               value="{{ values.get('fee_instrument_bank','') }}" placeholder="Bank & branch">
-      </div>
-      <div class="field">
-        <label for="fee_instrument_date">Instrument date *</label>
-        <input type="date" id="fee_instrument_date" name="fee_instrument_date" required
-               max="{{ today }}" value="{{ values.get('fee_instrument_date','') }}">
+               value="{{ values.get('fee_instrument_number','') }}" placeholder="e.g. UTR / UPI Ref / Cheque No."
+               style="font-family:ui-monospace,monospace">
+        <p class="field__hint">Bank UTR, UPI transaction ID, or Cheque leaf number.</p>
       </div>
     </div>
 
-    <hr class="soft">
+    <div class="field-row field-row--2">
+      <div class="field">
+        <label for="fee_instrument_bank">Bank / Payment App *</label>
+        <input type="text" id="fee_instrument_bank" name="fee_instrument_bank" list="banks_list" required minlength="2"
+               value="{{ values.get('fee_instrument_bank','') }}" placeholder="Select or type bank / app name...">
+        <datalist id="banks_list">
+          {% for b in banks_and_apps %}
+          <option value="{{ b }}"></option>
+          {% endfor %}
+        </datalist>
+        <p class="field__hint">e.g. State Bank of India, HDFC Bank, GooglePay, PhonePe, Paytm.</p>
+      </div>
 
-    <fieldset>
+      <div class="field">
+        <label for="fee_instrument_date">Payment / Instrument Date *</label>
+        <input type="date" id="fee_instrument_date" name="fee_instrument_date" required
+               max="{{ today }}" value="{{ values.get('fee_instrument_date','') }}">
+        <p class="field__hint">Date of transaction settlement or cheque leaf date (max: today).</p>
+      </div>
+    </div>
+
+    <fieldset style="margin-top:20px">
       <legend>Part D &mdash; Subscription to Aims &amp; Objects</legend>
       <label class="checkbox" for="aims_subscribed">
         <input type="checkbox" id="aims_subscribed" name="aims_subscribed"

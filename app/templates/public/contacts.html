@@ -10,7 +10,7 @@
 
 <div class="grid grid--wide">
   <section class="panel">
-    <div class="panel__head"><h2>Emergency Services</h2><span class="rule-ref">All India</span></div>
+    <div class="panel__head"><h2>Emergency &amp; Civic Services</h2><span class="rule-ref">Pinjore &bull; Kalka &bull; Panchkula</span></div>
     <div class="panel__body" style="padding:0">
       <div class="table-scroll">
         <table class="responsive">
@@ -19,7 +19,16 @@
             {% for name, num, purpose in emergency %}
             <tr>
               <td data-label="Service"><strong>{{ name }}</strong></td>
-              <td data-label="Number" class="num"><a class="mono" href="tel:{{ num|replace(' ','') }}">{{ num }}</a></td>
+              <td data-label="Number" class="num">
+                {% if '/' in num %}
+                  {% for part in num.split('/') %}
+                    {% set clean = part.strip() %}
+                    <a class="mono" href="tel:{{ clean|replace(' ', '')|replace('-', '') }}">{{ clean }}</a>{% if not loop.last %} <span class="muted">/</span> {% endif %}
+                  {% endfor %}
+                {% else %}
+                  <a class="mono" href="tel:{{ num|replace(' ', '')|replace('-', '') }}">{{ num }}</a>
+                {% endif %}
+              </td>
               <td data-label="Purpose" class="small muted">{{ purpose }}</td>
             </tr>
             {% endfor %}
@@ -37,7 +46,7 @@
         <dt>Reg. No.</dt><dd class="mono">{{ society.registration_number }}</dd>
         <dt>Office</dt><dd>{{ society.registered_office_address }}</dd>
         <dt>Email</dt><dd><a href="mailto:{{ society.contact_email }}">{{ society.contact_email }}</a></dd>
-        <dt>Phone</dt><dd class="mono">{{ society.contact_phone }}</dd>
+        <dt>Phone</dt><dd class="mono"><a href="tel:{{ society.contact_phone|replace(' ', '') }}">{{ society.contact_phone }}</a></dd>
         <dt>Hours</dt><dd>Mon&ndash;Sat, 10:00&ndash;16:00</dd>
       </dl>
       <hr class="soft">
@@ -56,22 +65,34 @@
 <section class="panel" style="margin-top:4px">
   <div class="panel__head">
     <h2>Governing Body &mdash; Official Desks</h2>
-    <span class="rule-ref">Form-XVII public view</span>
+    <span class="rule-ref">11 Desks &middot; 5 Elected &middot; 6 Nominated (Awaited)</span>
   </div>
   <div class="panel__body" style="padding:0">
     <div class="table-scroll">
       <table class="responsive">
         <thead>
-          <tr><th>Designation</th><th>Name</th><th>Portfolio</th><th>Official contact</th></tr>
+          <tr><th>Designation</th><th>Name</th><th>House</th><th>Official contact</th></tr>
         </thead>
         <tbody>
           {% for c in committee %}
           <tr>
-            <td data-label="Designation"><span class="tag">{{ c.designation_label }}</span></td>
-            <td data-label="Name"><strong>{{ c.full_name }}</strong></td>
-            <td data-label="Portfolio" class="small">{{ c.portfolio or '-' }}</td>
+            <td data-label="Designation">
+              <span class="tag">{{ c.designation_label }}</span>
+              {% if c.selection_mode == 'NOMINATED_COOPTED' %}
+              <span class="tag tag--muted" style="font-size:10px">Nominated (Awaited)</span>
+              {% else %}
+              <span class="tag tag--positive" style="font-size:10px">Elected</span>
+              {% endif %}
+            </td>
+            <td data-label="Name">
+              <strong>{{ c.full_name }}</strong>
+              {% if c.portfolio %}
+              <div class="small muted" style="margin-top:2px">{{ c.portfolio }}</div>
+              {% endif %}
+            </td>
+            <td data-label="House" class="mono small">{% if c.canonical_code %}House {{ c.canonical_code }}{% else %}-{% endif %}</td>
             <td data-label="Official contact">
-              {% if c.show_contact %}
+              {% if c.show_contact and c.public_contact_email %}
               <a class="small mono" href="mailto:{{ c.public_contact_email }}">{{ c.public_contact_email }}</a>
               {% else %}
               <span class="rule-ref">Via society desk</span>

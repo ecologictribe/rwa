@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Verified Local Service Providers Directory -- {{ society.name }}{% endblock %}
+
+{% block content %}
+<div class="page-head" style="border-bottom-width:1px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px">
+    <div>
+      <span class="tag tag--accent">Civic Welfare &middot; Reliable Home Maintenance</span>
+      <h1 style="margin:4px 0">Verified Local Service Providers Directory</h1>
+      <p style="margin-top:6px; max-width:850px">
+        24x7 directory of trusted, community-recommended electricians, plumbers, masons, carpenters,
+        and maintenance technicians servicing <strong>Aanchal Vihar, Lohgarh, and Pinjore</strong>.
+        Direct call and WhatsApp buttons for instant assistance.
+      </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap">
+      <a class="btn btn--primary" href="/services/recommend">
+        + Recommend a Technician &rarr;
+      </a>
+      <a class="btn" href="/notices/proposal-verified-service-providers-directory">
+        Read Proposal Notice &rarr;
+      </a>
+    </div>
+  </div>
+</div>
+
+{# Telemetry Pulse #}
+<div class="stat-strip" style="margin-top:16px">
+  <div class="stat">
+    <div class="stat__value">{{ stats.total_active }}</div>
+    <div class="stat__label">Active Providers</div>
+    <div class="stat__note">Servicing Aanchal Vihar</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value" style="color:var(--positive)">{{ stats.total_verified }}</div>
+    <div class="stat__label">Verified Badges</div>
+    <div class="stat__note">Society &amp; Police verified</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ stats.total_reviews }}</div>
+    <div class="stat__label">Community Reviews</div>
+    <div class="stat__note">Resident ratings on record</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ stats.trades_count }}</div>
+    <div class="stat__label">Trades Covered</div>
+    <div class="stat__note">Electrical, plumbing, civil &amp; more</div>
+  </div>
+</div>
+
+{# Filter & Search Strip #}
+<section class="panel" style="margin-top:16px">
+  <div class="panel__body" style="padding:12px 14px">
+    <form method="get" action="/services" style="display:flex; flex-direction:column; gap:12px">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
+        <div style="display:flex; gap:8px; align-items:center; flex:1 1 300px">
+          <input
+            type="search"
+            name="q"
+            value="{{ q }}"
+            placeholder="Search technician name, trade, or mobile number..."
+            style="width:100%; max-width:400px; padding:6px 10px; font-size:0.9rem"
+          >
+          <button type="submit" class="btn btn--sm">Search</button>
+          {% if q or current_trade != 'ALL' or verified_only == '1' %}
+          <a href="/services" class="btn btn--sm btn--ghost" style="font-size:0.8rem">Clear</a>
+          {% endif %}
+        </div>
+
+        <div style="display:flex; gap:10px; align-items:center">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.85rem; cursor:pointer">
+            <input type="checkbox" name="verified_only" value="1" {% if verified_only == '1' %}checked{% endif %} onchange="this.form.submit()">
+            <strong>Verified Only</strong>
+          </label>
+        </div>
+      </div>
+
+      {# Category Pills #}
+      <div style="display:flex; flex-wrap:wrap; gap:6px; border-top:1px solid var(--border-soft); padding-top:10px">
+        <a href="/services?trade=ALL{% if verified_only == '1' %}&verified_only=1{% endif %}{% if q %}&q={{ q }}{% endif %}"
+           class="tag {% if current_trade == 'ALL' %}tag--solid{% else %}tag--muted{% endif %}" style="text-decoration:none">
+          All Trades ({{ stats.total_active }})
+        </a>
+        {% for code, label in trades.items() %}
+        <a href="/services?trade={{ code }}{% if verified_only == '1' %}&verified_only=1{% endif %}{% if q %}&q={{ q }}{% endif %}"
+           class="tag {% if current_trade == code %}tag--solid{% else %}tag--muted{% endif %}" style="text-decoration:none">
+          {{ label }}
+        </a>
+        {% endfor %}
+      </div>
+    </form>
+  </div>
+</section>
+
+{# Service Providers Grid #}
+{% if providers %}
+<div class="grid grid--3" style="margin-top:16px; gap:16px">
+  {% for p in providers %}
+  <article class="card card--committee" style="justify-content:space-between; border-top: 5px solid {% if p.trade == 'ELECTRICIAN' %}#b83a2d{% elif p.trade == 'PLUMBER' %}#026b9c{% elif p.trade == 'MASON' %}#994d22{% elif p.trade == 'CARPENTER' %}#b56500{% elif p.trade == 'AC_REFRIGERATION' %}#007a78{% elif p.trade == 'RO_PURIFIER' %}#1c4f8b{% elif p.trade == 'GARDENER' %}#1e6b37{% elif p.trade == 'PAINTER' %}#9e6b00{% else %}#7a2b58{% endif %};">
+    <div>
+      {# Badges Row #}
+      <div class="badge-row" style="margin-bottom:8px">
+        <span class="tag tag--designation">{{ p.trade_label }}</span>
+        {% if p.is_verified %}
+        <span class="tag tag--positive" title="Verified by Aanchal Vihar RWA Desk">[VERIFIED]</span>
+        {% endif %}
+        {% if p.verification_badge == 'COMMUNITY_RECOMMENDED' %}
+        <span class="tag tag--accent" style="font-size:10px">Resident Recommended</span>
+        {% endif %}
+      </div>
+
+      {# Provider Title & Rating #}
+      <div class="card__identity">
+        <h3 class="card__title" style="font-size:1.05rem; font-weight:700">
+          <a href="/services/{{ p.id }}" style="color:inherit; text-decoration:none">{{ p.name }}</a>
+        </h3>
+      </div>
+
+      {# Rating Summary #}
+      <div style="display:flex; align-items:center; gap:6px; margin:4px 0 8px 0; font-size:0.85rem">
+        {% if p.rating_count > 0 %}
+        <span style="color:#d97706; font-weight:700">★ {{ p.rating_avg }}</span>
+        <span class="small muted">({{ p.rating_count }} resident review{% if p.rating_count != 1 %}s{% endif %})</span>
+        {% else %}
+        <span class="small muted">No reviews yet &middot; Be the first to rate</span>
+        {% endif %}
+      </div>
+
+      <p class="card__meta" style="margin:4px 0; color:var(--ink-soft); line-height:1.4">
+        {{ p.initial_notes or 'General residential maintenance specialist.' }}
+      </p>
+
+      <dl class="meta" style="margin-top:10px; font-size:0.8rem">
+        <dt>Area</dt><dd>{{ p.service_area }}</dd>
+        <dt>Experience</dt><dd class="mono">{{ p.experience_years }} years</dd>
+        <dt>Hours</dt><dd>{{ p.daily_availability }}</dd>
+        {% if p.recommended_by_name %}
+        <dt>Recommender</dt>
+        <dd><strong>{{ p.recommended_by_name }}</strong>{% if p.recommended_by_house %} ({{ p.recommended_by_house }}){% endif %}</dd>
+        {% endif %}
+      </dl>
+    </div>
+
+    {# Actions & Direct Contact #}
+    <div class="card__footer" style="padding-top:12px; margin-top:12px">
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px">
+        <a class="btn btn--sm btn--primary" href="tel:{{ p.mobile_number|replace(' ','')|replace('-','') }}" style="flex:1 1 120px; justify-content:center">
+          📞 Call {{ p.mobile_number }}
+        </a>
+        {% if p.whatsapp_number %}
+        <a class="btn btn--sm" href="https://wa.me/91{{ p.whatsapp_number|replace(' ','')|replace('-','') }}?text=Hello%20{{ p.name|urlencode }},%20I%20got%20your%20contact%20from%20Aanchal%20Vihar%20RWA%20Directory." target="_blank" rel="noopener" style="flex:1 1 110px; justify-content:center; background:#25d366; color:#ffffff; border-color:#20ba5a">
+          💬 WhatsApp
+        </a>
+        {% endif %}
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem">
+        <a href="/services/{{ p.id }}" class="muted" style="text-decoration:underline">
+          View Details &amp; Reviews &rarr;
+        </a>
+        <a href="/services/{{ p.id }}#write-review" class="rule-ref">
+          + Rate Technician
+        </a>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="panel" style="margin-top:24px; text-align:center; padding:32px 16px">
+  <h3>No service providers found matching your filter</h3>
+  <p class="muted">Try clearing your search term or select "All Trades".</p>
+  <a class="btn btn--primary" href="/services">Reset Filter</a>
+  <a class="btn" href="/services/recommend" style="margin-left:8px">+ Recommend a Technician</a>
+</div>
+{% endif %}
+
+{# Crowdsource Community Banner #}
+<section class="panel" style="margin-top:32px; background:var(--bg-alt); border-left:4px solid var(--accent)">
+  <div class="panel__body" style="padding:18px">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px">
+      <div style="max-width:700px">
+        <h3 style="margin:0 0 4px 0">Know a reliable technician in Pinjore / Aanchal Vihar?</h3>
+        <p class="muted" style="margin:0; font-size:0.88rem">
+          Help your neighbors solve household repair problems faster! Submit the name, trade, and phone number of any
+          electrician, plumber, mason, or technician you have personally tested. The RWA desk will verify and list them.
+        </p>
+      </div>
+      <a class="btn btn--primary" href="/services/recommend">
+        + Submit Technician Recommendation &rarr;
+      </a>
+    </div>
+  </div>
+</section>
+{% endblock %}

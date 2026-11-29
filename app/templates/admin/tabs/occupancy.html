@@ -82,8 +82,12 @@
         <tbody>
           {% for u in unverified %}
           <tr>
-            <td data-label="Name">{{ u.full_name }}</td>
-            <td data-label="Unit" class="mono">{{ u.canonical_code or '-' }}</td>
+            <td data-label="Name"><a href="/admin/directory/{{ u.id }}" style="font-weight:600">{{ u.full_name }}</a></td>
+            <td data-label="Unit" class="mono">
+              {% if u.canonical_code %}
+              <a href="/admin/units/{{ u.canonical_code }}">{{ u.canonical_code }}</a>
+              {% else %}-{% endif %}
+            </td>
             <td data-label="Email" class="small">{{ u.email }}</td>
             <td data-label="Mobile" class="mono small">{{ u.mobile_number }}</td>
           </tr>

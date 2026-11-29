@@ -137,7 +137,14 @@ def logout(request: Request):
 @router.get("/claim", response_class=HTMLResponse)
 def claim_form(request: Request, error: str | None = None):
     """Bulk pre-seeding claim flow: Flat + Mobile + Email sets the password."""
-    return render(request, "auth/claim.html", {"error": error})
+    units = db.query_all(
+        """SELECT id, canonical_code, block_tower, unit_number FROM units
+           ORDER BY
+             CASE WHEN canonical_code GLOB '[0-9]*' THEN 0 ELSE 1 END,
+             CAST(canonical_code AS INTEGER),
+             canonical_code"""
+    )
+    return render(request, "auth/claim.html", {"error": error, "units": units})
 
 
 @router.post("/claim", response_class=HTMLResponse)

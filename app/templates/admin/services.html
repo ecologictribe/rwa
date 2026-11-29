@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+
+{% block title %}Service Providers Desk — Aanchal Vihar Admin{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto px-4 py-8">
+  <!-- Breadcrumb & Top Bar -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+    <div>
+      <nav class="flex items-center space-x-2 text-sm text-slate-500 mb-1">
+        <a href="/admin" class="hover:text-emerald-700">Admin Console</a>
+        <span>/</span>
+        <span class="text-slate-800 font-medium">Service Providers Desk</span>
+      </nav>
+      <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Verified Local Service Providers Desk</h1>
+      <p class="text-xs text-slate-500 mt-0.5">Manage, verify, and moderate local electricians, plumbers, masons, and technicians.</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <a href="/services" target="_blank" class="px-3.5 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 transition">
+        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+        View Public Directory
+      </a>
+      <a href="/admin/services/new" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
+        Add New Technician
+      </a>
+    </div>
+  </div>
+
+  <!-- Telemetry Metric Cards -->
+  <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 mb-6">
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+      <div class="text-xs font-medium text-slate-500">Total Enlisted</div>
+      <div class="text-2xl font-bold text-slate-900 mt-1">{{ stats.total }}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">All registered trades</div>
+    </div>
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+      <div class="text-xs font-medium text-emerald-600">Active in Directory</div>
+      <div class="text-2xl font-bold text-emerald-700 mt-1">{{ stats.active }}</div>
+      <div class="text-[11px] text-emerald-600 mt-0.5">Visible to residents</div>
+    </div>
+    <div class="bg-white p-4 rounded-xl border border-amber-200 shadow-sm bg-amber-50/30">
+      <div class="text-xs font-medium text-amber-700">Pending Verification</div>
+      <div class="text-2xl font-bold text-amber-700 mt-1">{{ stats.pending }}</div>
+      <div class="text-[11px] text-amber-600 mt-0.5">Crowdsourced queue</div>
+    </div>
+    <div class="bg-white p-4 rounded-xl border border-blue-200 shadow-sm bg-blue-50/30">
+      <div class="text-xs font-medium text-blue-700">RWA Verified</div>
+      <div class="text-2xl font-bold text-blue-700 mt-1">{{ stats.verified }}</div>
+      <div class="text-[11px] text-blue-600 mt-0.5">Badge awarded</div>
+    </div>
+    <div class="bg-white p-4 rounded-xl border border-purple-200 shadow-sm bg-purple-50/30 col-span-2 sm:col-span-1">
+      <div class="text-xs font-medium text-purple-700">Resident Reviews</div>
+      <div class="text-2xl font-bold text-purple-700 mt-1">{{ stats.reviews }}</div>
+      <div class="text-[11px] text-purple-600 mt-0.5">Verified feedback</div>
+    </div>
+  </div>
+
+  <!-- Filter Bar -->
+  <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6">
+    <form method="GET" action="/admin/services" class="flex flex-wrap items-center gap-3">
+      <div>
+        <label for="filter_status" class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Status</label>
+        <select id="filter_status" name="status" onchange="this.form.submit()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500">
+          <option value="" {% if not status_filter %}selected{% endif %}>All Statuses</option>
+          <option value="ACTIVE" {% if status_filter == 'ACTIVE' %}selected{% endif %}>Active Only</option>
+          <option value="PENDING_VERIFICATION" {% if status_filter == 'PENDING_VERIFICATION' %}selected{% endif %}>Pending Verification</option>
+          <option value="SUSPENDED" {% if status_filter == 'SUSPENDED' %}selected{% endif %}>Suspended</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="filter_trade" class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Trade</label>
+        <select id="filter_trade" name="trade" onchange="this.form.submit()" class="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:ring-1 focus:ring-emerald-500">
+          <option value="" {% if not trade_filter %}selected{% endif %}>All Trades</option>
+          {% for code, label in trades.items() %}
+          <option value="{{ code }}" {% if trade_filter == code %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      {% if status_filter or trade_filter %}
+      <div class="self-end pb-0.5">
+        <a href="/admin/services" class="text-xs text-rose-600 hover:text-rose-800 font-medium">Reset Filters</a>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+
+  <!-- Providers Table -->
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-sm">
+        <thead>
+          <tr class="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+            <th class="py-3 px-4">Technician / Contact</th>
+            <th class="py-3 px-4">Trade &amp; Exp</th>
+            <th class="py-3 px-4">Rating</th>
+            <th class="py-3 px-4">Status &amp; Badge</th>
+            <th class="py-3 px-4">Recommended By</th>
+            <th class="py-3 px-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for p in providers %}
+          <tr class="hover:bg-slate-50/50 transition">
+            <!-- Name & Contact -->
+            <td class="py-3.5 px-4">
+              <div class="font-semibold text-slate-900">
+                <a href="/services/{{ p.id }}" class="hover:text-emerald-700 hover:underline flex items-center gap-1.5">
+                  {{ p.name }}
+                  <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                </a>
+              </div>
+              <div class="flex items-center gap-2 mt-1 text-xs text-slate-500 font-mono">
+                <span>📞 {{ p.mobile_number }}</span>
+                {% if p.whatsapp_number %}
+                <span class="text-emerald-600">💬 {{ p.whatsapp_number }}</span>
+                {% endif %}
+              </div>
+              {% if p.service_area %}
+              <div class="text-[11px] text-slate-400 mt-0.5 truncate max-w-xs">{{ p.service_area }}</div>
+              {% endif %}
+            </td>
+
+            <!-- Trade & Exp -->
+            <td class="py-3.5 px-4">
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-800">
+                {{ p.trade_label }}
+              </span>
+              <div class="text-xs text-slate-500 mt-1">
+                {{ p.experience_years }} yrs experience
+              </div>
+            </td>
+
+            <!-- Rating -->
+            <td class="py-3.5 px-4">
+              <div class="flex items-center gap-1">
+                <span class="text-amber-500 text-sm font-bold">★ {{ "%.1f"|format(p.rating_avg) if p.rating_avg else "N/A" }}</span>
+                <span class="text-xs text-slate-400">({{ p.rating_count }} reviews)</span>
+              </div>
+            </td>
+
+            <!-- Status & Badge -->
+            <td class="py-3.5 px-4">
+              <div class="flex flex-col gap-1">
+                {% if p.status == 'ACTIVE' %}
+                  <span class="inline-flex items-center gap-1 w-fit px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
+                  </span>
+                {% elif p.status == 'PENDING_VERIFICATION' %}
+                  <span class="inline-flex items-center gap-1 w-fit px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Pending Verification
+                  </span>
+                {% else %}
+                  <span class="inline-flex items-center gap-1 w-fit px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> {{ p.status }}
+                  </span>
+                {% endif %}
+
+                {% if p.is_verified %}
+                  <span class="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700">
+                    <svg class="w-3.5 h-3.5 text-blue-600" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.643.304 1.254.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+                    {{ p.verification_badge or 'Verified' }}
+                  </span>
+                {% endif %}
+              </div>
+            </td>
+
+            <!-- Recommended By -->
+            <td class="py-3.5 px-4 text-xs">
+              {% if p.recommended_by_name %}
+                <div class="font-medium text-slate-800">{{ p.recommended_by_name }}</div>
+                <div class="text-slate-400">House {{ p.recommended_by_house }}</div>
+              {% else %}
+                <span class="text-slate-400 italic">Direct Entry</span>
+              {% endif %}
+            </td>
+
+            <!-- Actions -->
+            <td class="py-3.5 px-4 text-right space-y-1.5">
+              <div class="flex items-center justify-end gap-2">
+                {% if not p.is_verified or p.status == 'PENDING_VERIFICATION' %}
+                <form method="POST" action="/admin/services/{{ p.id }}/verify" class="inline">
+                  <input type="hidden" name="badge" value="SOCIETY_VERIFIED">
+                  <button type="submit" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded shadow-xs transition" title="Approve and award verified badge">
+                    Approve &amp; Verify
+                  </button>
+                </form>
+                {% endif %}
+
+                <a href="/admin/services/{{ p.id }}/edit" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded transition">
+                  Edit
+                </a>
+
+                <!-- Quick Status Toggle -->
+                <form method="POST" action="/admin/services/{{ p.id }}/status" class="inline">
+                  {% if p.status == 'ACTIVE' %}
+                  <input type="hidden" name="new_status" value="SUSPENDED">
+                  <button type="submit" class="px-2 py-1 text-xs text-rose-600 hover:text-rose-800 font-medium" onclick="return confirm('Suspend provider from public directory?');">
+                    Suspend
+                  </button>
+                  {% else %}
+                  <input type="hidden" name="new_status" value="ACTIVE">
+                  <button type="submit" class="px-2 py-1 text-xs text-emerald-600 hover:text-emerald-800 font-medium">
+                    Activate
+                  </button>
+                  {% endif %}
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" class="py-8 text-center text-sm text-slate-500">
+              No service providers found matching current filter criteria.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

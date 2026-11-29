@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block title %}Document Dossier: {{ doc.title }} -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:14px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+    <div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px">
+        <span class="tag">{{ doc.doc_category }}</span>
+        <span class="tag tag--muted">Version v{{ doc.current_version_num }}</span>
+        {% if not doc.pending_signoff %}
+        <span class="pill pill--ok">[OK] Dual Signed (Sec. 37)</span>
+        {% else %}
+        <span class="pill pill--due">[DUE] Signoff Pending</span>
+        {% endif %}
+      </div>
+      <h1 style="margin:0 0 4px 0">{{ doc.title }}</h1>
+      <p class="muted mb-0">
+        Statutory Document Dossier under Haryana Registration and Regulation of Societies Act, 2012. Quorum verification, dual signatories, and SHA-256 version iteration ledger.
+      </p>
+    </div>
+    <div class="btn-group">
+      <a class="btn btn--sm" href="/admin/vault">&larr; Vault Archive</a>
+      <a class="btn btn--sm btn--primary" href="/admin/vault/{{ doc.id }}/download" target="_blank">Download Active PDF &nearr;</a>
+    </div>
+  </div>
+</div>
+
+{# Breadcrumbs #}
+<nav aria-label="Breadcrumb" style="font-size:12px; margin-bottom:16px; color:var(--ink-soft)">
+  <a href="/admin" style="color:inherit">Admin</a> &gt;
+  <a href="/admin/vault" style="color:inherit">Document Vault</a> &gt;
+  <strong>{{ doc.title[:45] }}</strong>
+</nav>
+
+{# Top Stats #}
+<div class="stat-strip" style="margin-bottom:20px">
+  <div class="stat">
+    <div class="stat__value mono">v{{ doc.current_version_num }}</div>
+    <div class="stat__label">Active Version</div>
+    <div class="stat__note">{{ versions | length }} iterations recorded</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value mono">{{ doc.meeting_date or doc.created_at[:10] }}</div>
+    <div class="stat__label">Meeting / Filing Date</div>
+    <div class="stat__note">Category: {{ doc.doc_category }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">
+      {% if doc.quorum_present and doc.quorum_required %}
+      {{ doc.quorum_present }} / {{ doc.quorum_required }}
+      {% else %}N/A{% endif %}
+    </div>
+    <div class="stat__label">Statutory Quorum</div>
+    <div class="stat__note">
+      {% if doc.quorum_present and doc.quorum_required and doc.quorum_present >= doc.quorum_required %}
+      <span class="pill pill--ok">Rule 16 Floor Met</span>
+      {% else %}Quorum not mandated{% endif %}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">
+      {% if not doc.pending_signoff %}CONFIRMED{% else %}PENDING{% endif %}
+    </div>
+    <div class="stat__label">Sec. 37 Execution</div>
+    <div class="stat__note">
+      {% if doc.confirmed_in_next_meeting_date %}Succeeding MoM confirmed{% else %}Pending succeeding MoM{% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid grid--wide" style="gap:20px">
+  {# Left Column: Statutory Compliance, Quorum & Dual Signatures #}
+  <div class="stack">
+    {# Card 1: Statutory & Signatory Particulars #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Statutory Execution &amp; Signatures</h2>
+        <span class="rule-ref">HRRS Act Sec. 37(2)&ndash;(3)</span>
+      </div>
+      <div class="panel__body">
+        <dl class="meta" style="grid-template-columns: 150px 1fr; row-gap:8px">
+          <dt>Document Title</dt><dd><strong>{{ doc.title }}</strong></dd>
+          <dt>Category</dt><dd><span class="tag">{{ doc.doc_category }}</span></dd>
+          <dt>Meeting Date</dt><dd class="mono">{{ doc.meeting_date or '--' }}</dd>
+          <dt>Statutory Quorum</dt>
+          <dd>
+            {% if doc.quorum_present and doc.quorum_required %}
+            Present: <strong>{{ doc.quorum_present }}</strong> / Required: <strong>{{ doc.quorum_required }}</strong>
+            {% if doc.quorum_present >= doc.quorum_required %}
+            <span class="pill pill--ok" style="font-size:10px; margin-left:6px">[OK] Rule 16 Quorum Met</span>
+            {% else %}
+            <span class="pill pill--over" style="font-size:10px; margin-left:6px">[X] Inquorate</span>
+            {% endif %}
+            {% else %}--{% endif %}
+          </dd>
+          <dt>Chairman Signature</dt>
+          <dd>
+            {% if doc.chairman_signed %}
+            <span class="pill pill--ok">&#10003; Signed (Sec. 37(2))</span>
+            {% else %}
+            <span class="pill pill--due">Awaiting Chairman</span>
+            {% endif %}
+          </dd>
+          <dt>Secretary Signature</dt>
+          <dd>
+            {% if doc.secretary_signed %}
+            <span class="pill pill--ok">&#10003; Signed (Sec. 37(2))</span>
+            {% else %}
+            <span class="pill pill--due">Awaiting Secretary</span>
+            {% endif %}
+          </dd>
+          <dt>Next Meeting Confirm</dt>
+          <dd class="mono">
+            {% if doc.confirmed_in_next_meeting_date %}
+            Confirmed on {{ doc.confirmed_in_next_meeting_date }} (Sec. 37(3))
+            {% else %}Pending succeeding meeting{% endif %}
+          </dd>
+        </dl>
+
+        {# Signoff Action Buttons if pending #}
+        {% if doc.pending_signoff %}
+        <div style="border-top:1px solid var(--border-soft); padding-top:12px; margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
+          {% if not doc.chairman_signed %}
+          <form method="post" action="/admin/vault/{{ doc.id }}/signoff">
+            <input type="hidden" name="role" value="CHAIRMAN">
+            <button class="btn btn--sm btn--primary" type="submit">Sign as Chairman (Sec. 37)</button>
+          </form>
+          {% endif %}
+          {% if not doc.secretary_signed %}
+          <form method="post" action="/admin/vault/{{ doc.id }}/signoff">
+            <input type="hidden" name="role" value="SECRETARY">
+            <button class="btn btn--sm btn--primary" type="submit">Sign as Secretary (Sec. 37)</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  {# Right Column: Version History & Merkle Integrity Ledger #}
+  <div class="stack">
+    {# Card 2: Version History Iteration Table with SHA-256 Checksums #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Version History &amp; Integrity Ledger ({{ versions | length }})</h2>
+        <span class="rule-ref">SHA-256 Merkle Proof</span>
+      </div>
+      <div class="panel__body" style="padding:0">
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:12px">
+            <thead>
+              <tr><th>Ver</th><th>File Size</th><th>SHA-256 Integrity Checksum</th><th>Uploader</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              {% for v in versions %}
+              <tr>
+                <td data-label="Version" class="mono font-weight-bold" style="white-space:nowrap">
+                  v{{ v.version_number }}
+                  {% if v.version_number == doc.current_version_num %}
+                  <span class="tag tag--positive" style="font-size:9px">ACTIVE</span>
+                  {% endif %}
+                </td>
+                <td data-label="Size" class="mono small">{{ '%.1f' % (v.file_size_bytes / 1024) }} KB</td>
+                <td data-label="SHA-256 Checksum" class="mono small" style="font-size:10px" title="{{ v.sha256_checksum }}">
+                  {{ v.sha256_checksum[:16] }}&hellip;
+                </td>
+                <td data-label="Uploader" class="small">{{ v.uploader }}</td>
+                <td data-label="Action">
+                  <a class="btn btn--sm" href="/admin/vault/{{ doc.id }}/versions/{{ v.version_number }}/download" target="_blank">Download</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    {# Card 3: Audit Trail Slice #}
+    {% if audit_slice %}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Document Audit History ({{ audit_slice | length }})</h2>
+      </div>
+      <div class="panel__body" style="padding:0">
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:11px">
+            <thead><tr><th>Timestamp</th><th>Action</th><th>Actor</th></tr></thead>
+            <tbody>
+              {% for a in audit_slice %}
+              <tr>
+                <td data-label="Time" class="mono small">{{ a.created_at[:16].replace('T',' ') }}</td>
+                <td data-label="Action"><span class="tag">{{ a.action }}</span></td>
+                <td data-label="Actor">{{ a.actor or 'system' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

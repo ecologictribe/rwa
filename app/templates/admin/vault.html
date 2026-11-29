@@ -121,7 +121,7 @@
         </span>
         {% if d.pending_signoff %}<span class="tag tag--accent">Sign-off pending</span>{% endif %}
       </div>
-      <h3 class="card__title">{{ d.title }}</h3>
+      <h3 class="card__title"><a href="/admin/vault/{{ d.id }}" style="color:inherit; text-decoration:underline">{{ d.title }}</a></h3>
 
       <dl class="meta">
         {% if d.meeting_date %}<dt>Meeting date</dt><dd class="mono">{{ d.meeting_date }}</dd>{% endif %}
@@ -146,6 +146,7 @@
       </dl>
 
       <div class="btn-group" style="margin-bottom:8px">
+        <a class="btn btn--sm btn--primary" href="/admin/vault/{{ d.id }}">Inspect Dossier &amp; Signoffs &rarr;</a>
         <a class="btn btn--sm" href="/admin/vault/{{ d.id }}/download">Download latest PDF (v{{ d.versions }})</a>
       </div>
 

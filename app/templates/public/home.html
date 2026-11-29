@@ -6,16 +6,21 @@ Regulation of Societies Act, 2012.{% endblock %}
 
 {% block content %}
 <div class="page-head">
-  <span class="tag">HRRS Act, 2012 &middot; Public Transparency Zone</span>
-  <span class="tag tag--muted">Sec. 10(2) &middot; Zero login required</span>
+  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px">
+    <span class="tag">HRRS Act, 2012 &middot; Public Transparency Zone</span>
+    <span class="tag tag--muted">Sec. 10(2) &middot; Zero login required</span>
+    <a class="tag tag--accent" href="https://haryanaindustries.gov.in" target="_blank" rel="noopener noreferrer" style="text-decoration:none">
+      Official HRRS Act &amp; Rules 2012 Reference &nearr;
+    </a>
+  </div>
   <h1>From the Desk of the Governing Body</h1>
   <p>
-    Statutory identity, committee accountability and resolution-linked civic works for
+    Statutory identity, committee accountability and resolution-linked notices for
     {{ society.name }}. Governed under the Haryana Registration and Regulation of Societies Act, 2012
     (Haryana Act No. 1 of 2012). This zone never exposes resident PII. Members and office bearers
     sign in for the full operations workspace.
   </p>
-  <div class="btn-group" style="margin-top:12px">
+  <div class="btn-group" style="margin-top:14px; gap:8px">
     <a class="btn btn--primary" href="/governance">Committee dashboard (Sec. 34)</a>
     <a class="btn" href="/apply">Apply for membership (Form-X &middot; Rule 11(1))</a>
     <a class="btn btn--ghost" href="/login">Member sign in</a>
@@ -30,7 +35,7 @@ Regulation of Societies Act, 2012.{% endblock %}
     <div class="stat">
       <div class="stat__value">{{ active_members }}</div>
       <div class="stat__label">Active members</div>
-      <div class="stat__note">Collegium threshold: {{ 300 }} (Sec. 29(4) &amp; Sec. 30)</div>
+      <div class="stat__note">Collegium threshold: 300 (Sec. 29(4) &amp; Sec. 30)</div>
     </div>
     <div class="stat">
       <div class="stat__value">{{ stats.term_avg_pct }}%</div>
@@ -38,80 +43,118 @@ Regulation of Societies Act, 2012.{% endblock %}
       <div class="stat__note">{{ stats.term_days_left }} days to 3-yr ceiling (Sec. 34(3))</div>
     </div>
     <div class="stat">
-      <div class="stat__value">{{ stats.meetings_held }}/{{ stats.meetings_required }}</div>
+      <div class="stat__value">
+        {{ stats.meetings_held }} <span style="font-size:0.95rem; font-weight:normal; color:var(--ink-soft)">/ min {{ stats.meetings_required }}</span>
+      </div>
       <div class="stat__label">GB meetings this year</div>
-      <div class="stat__note">Floor of 4 quarterly mtgs/yr (Sec. 36(1))</div>
+      <div class="stat__note">
+        <span class="pill pill--ok" style="white-space:nowrap">[OK] Cadence met</span>
+        <span class="rule-ref" style="display:inline-block; margin-left:4px">Sec. 36(1)</span>
+      </div>
     </div>
     <div class="stat">
       <div class="stat__value">{{ stats.filings_due }}</div>
       <div class="stat__label">Filings pending</div>
-      <div class="stat__note">{% if stats.filings_overdue %}<span class="pill pill--over">[X] {{ stats.filings_overdue }} overdue (Rule 19)</span>{% else %}<span class="pill pill--ok">[OK] Form-XVII/XV current</span>{% endif %}</div>
+      <div class="stat__note">
+        {% if stats.filings_overdue %}
+        <span class="pill pill--over" style="white-space:nowrap">[X] {{ stats.filings_overdue }} overdue (Rule 19)</span>
+        {% else %}
+        <span class="pill pill--ok" style="white-space:nowrap">[OK] Form-XVII/XV current</span>
+        {% endif %}
+      </div>
     </div>
     {% if sla and sla.total %}
     <div class="stat">
       <div class="stat__value">{{ ((sla.resolved or 0) * 100 // sla.total) }}%</div>
-      <div class="stat__label">Helpdesk resolution rate</div>
-      <div class="stat__note">Median {{ '%.1f' % (sla.mean_days or 0) }} days, no PII shown</div>
+      <div class="stat__label">Helpdesk SLA</div>
+      <div class="stat__note">Median {{ '%.1f' % (sla.mean_days or 0) }} days, zero PII</div>
     </div>
     {% endif %}
   </div>
 </section>
 {% endif %}
 
-<hr>
+<hr style="margin:24px 0">
 
 {# ---- Committee highlights ---- #}
 <section aria-labelledby="committee-h">
   <div class="page-head" style="border-bottom-width:1px">
-    <h2 id="committee-h">Your Governing Body</h2>
-    <span class="rule-ref">HRRS Act Sec. 34(1)&ndash;(4) &middot; Size 3 to 21 Members &middot; Max 3-Year Tenure</span>
-    <p>Elected office bearers and nominated / co-opted members, with statutory tenure
-       and District Registrar filing status (Form-XVII / Form-XVII-A under Rule 19).</p>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+      <div>
+        <h2 id="committee-h" style="margin:0 0 4px 0">Your Governing Body</h2>
+        <span class="rule-ref">HRRS Act Sec. 34 &middot; 11 Members (5 Elected &middot; 6 Nominated Awaited) &middot; Max 3-Year Tenure</span>
+      </div>
+      <a class="btn btn--sm" href="/governance">Full committee dashboard &rarr;</a>
+    </div>
+    <p style="margin-top:6px">5 Elected office bearers and 6 nominated / co-opted executive members (nomination in progress),
+       with statutory tenure and District Registrar filing status (Form-XVII / Form-XVII-A under Rule 19).</p>
   </div>
   <div class="grid grid--3">
-    {% for c in committee[:6] %}
-    <article class="card">
-      <div class="badge-row">
-        <span class="tag">{{ designation_labels.get(c.designation, c.designation) }}</span>
-        {% if c.selection_mode == 'NOMINATED_COOPTED' %}
-        <span class="tag tag--muted">Nominated / Co-Opted</span>
-        {% else %}
-        <span class="tag tag--positive">Elected (Sec. 34)</span>
-        {% endif %}
+    {% for c in committee %}
+    <article class="card card--committee {{ c.shade_class }}{% if c.selection_mode == 'NOMINATED_COOPTED' %} card--nominated{% endif %}">
+      <div>
+        <div class="badge-row" style="margin-bottom:8px">
+          <span class="tag tag--designation">{{ designation_labels.get(c.designation, c.designation) }}</span>
+          {% if c.selection_mode == 'NOMINATED_COOPTED' %}
+          <span class="tag tag--muted">Nominated (Awaited)</span>
+          {% else %}
+          <span class="tag tag--positive">Elected (Sec. 34)</span>
+          {% endif %}
+        </div>
+        <div class="card__identity">
+          <h3 class="card__title">{{ c.full_name }}</h3>
+          {% if c.canonical_code %}
+          <span class="tag tag--accent card__house">House {{ c.canonical_code }}</span>
+          {% endif %}
+        </div>
+        <p class="card__meta" style="margin-top:4px; font-weight:500; color:var(--ink-soft)">
+          {{ c.portfolio or 'General Executive Desk' }}
+        </p>
       </div>
-      <h3 class="card__title">{{ c.full_name }}</h3>
-      <p class="card__meta">{{ c.portfolio }}</p>
-      <div class="rule-ref">
-        Term {{ c.term_start_date }} &rarr; {{ c.term_end_date }} &middot; {{ c.statutory_form_type.replace('_','-') }} (Rule 19)
+
+      <div class="card__footer">
+        <div class="rule-ref card__term">
+          Term: {{ c.term_start_date }} &rarr; {{ c.term_end_date }} &middot; {{ c.statutory_form_type.replace('_','-') }}
+        </div>
+        <div class="card__status-row">
+          {% if c.selection_mode == 'NOMINATED_COOPTED' and 'Awaited' in (c.election_or_cooption_ref or '') %}
+          <span class="pill pill--muted" title="Formal nomination / co-option awaiting completion under HRRS Sec. 34">
+            <span class="shape">[-]</span> NOMINATION AWAITED
+          </span>
+          {% elif c.filed_with_registrar_on %}
+          <span class="pill pill--ok" title="Statutory list filed with District Registrar">
+            <span class="shape">[OK]</span> FILED {{ c.filed_with_registrar_on }}
+          </span>
+          {% else %}
+          <span class="pill pill--due" title="Statutory filing due within 30 days under Sec. 34(4)">
+            <span class="shape">[DUE]</span> FORM-XVII DUE (Sec. 34(4))
+          </span>
+          {% endif %}
+
+          {% if c.public_contact_email %}
+          <a class="small mono card__email" href="mailto:{{ c.public_contact_email }}">{{ c.public_contact_email }}</a>
+          {% endif %}
+        </div>
       </div>
-      {% if c.filed_with_registrar_on %}
-      <span class="pill pill--ok">[OK] FILED {{ c.filed_with_registrar_on }}</span>
-      {% else %}
-      <span class="pill pill--due">[DUE] DUE WITHIN 30 DAYS (Sec. 34(4))</span>
-      {% endif %}
-      {% if c.public_contact_email %}
-      <a class="small" href="mailto:{{ c.public_contact_email }}">{{ c.public_contact_email }}</a>
-      {% endif %}
     </article>
     {% endfor %}
   </div>
-  <p class="small muted">
-    Personal phone numbers and flat numbers are withheld unless the member has
-    explicitly opted in (privacy guardrail, spec 4.1).
+  <p class="small muted" style="margin-top:12px">
+    Personal phone numbers and house numbers are protected unless explicitly opted in (privacy guardrail, spec 4.1).
   </p>
-  <a class="btn" href="/governance">Full committee dashboard</a>
 </section>
 
-<hr>
+<hr style="margin:24px 0">
 
 {# ---- Civic works ---- #}
 <section aria-labelledby="works-h">
   <div class="page-head" style="border-bottom-width:1px">
-    <h2 id="works-h">Resolution-Linked Civic Works</h2>
+    <h2 id="works-h" style="margin:0 0 4px 0">Resolution-Linked Notice</h2>
     <span class="rule-ref">HRRS Act Sec. 37(1)&ndash;(5) &middot; Quorum floor 40% (Rule 16)</span>
-    <p>Each initiative carries the authorizing General Body resolution and links to the
+    <p style="margin-top:6px">Each initiative carries the authorizing General Body resolution and links to the
        confirmed Minutes of Meeting (Sec. 37 dual signed by Chairman &amp; Secretary).</p>
   </div>
+  {% if initiatives %}
   <div class="grid grid--wide">
     {% for i in initiatives %}
     <article class="card">
@@ -135,16 +178,29 @@ Regulation of Societies Act, 2012.{% endblock %}
     </article>
     {% endfor %}
   </div>
+  {% else %}
+  <div class="panel" style="padding:22px; text-align:center; background:var(--bg-subtle, rgba(0,0,0,0.02)); border:1px dashed var(--border)">
+    <p class="muted mb-0" style="font-size:15px; font-weight:500">
+      Updating in some time &middot; Official General Body resolutions and civic execution projects are being compiled and will be published shortly.
+    </p>
+    <div class="rule-ref" style="margin-top:6px">HRRS Act Sec. 37 &middot; Formal resolution confirmation in progress</div>
+  </div>
+  {% endif %}
 </section>
 
-<hr>
+<hr style="margin:24px 0">
 
 {# ---- Latest public circulars ---- #}
 <section aria-labelledby="notices-h">
   <div class="page-head" style="border-bottom-width:1px">
-    <h2 id="notices-h">Public Circulars &amp; Notices</h2>
-    <span class="rule-ref">HRRS Act Sec. 10(2) &amp; Rule 6 &middot; Registered Notice Board</span>
-    <p>Read-only archive of published notices carrying statutory society identity. Confirmed minutes are available to members under Sec. 19.</p>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+      <div>
+        <h2 id="notices-h" style="margin:0 0 4px 0">Public Circulars &amp; Notices</h2>
+        <span class="rule-ref">HRRS Act Sec. 10(2) &amp; Rule 6 &middot; Registered Notice Board</span>
+      </div>
+      <a class="btn btn--sm" href="/notices">All notices &rarr;</a>
+    </div>
+    <p style="margin-top:6px">Read-only archive of published notices carrying statutory society identity. Confirmed minutes are available to members under Sec. 19.</p>
   </div>
   {% if notices %}
   <div class="grid">
@@ -156,37 +212,69 @@ Regulation of Societies Act, 2012.{% endblock %}
         <span class="tag tag--muted">Sec. 10(2)</span>
       </div>
       <h3 class="card__title"><a href="/notices/{{ n.slug }}">{{ n.title }}</a></h3>
-      <p class="card__meta mono">{{ n.published_at[:10] }}</p>
+      <p class="card__meta mono small" style="white-space:nowrap">{{ n.published_at[:10] }}</p>
     </article>
     {% endfor %}
   </div>
   {% else %}
   <p class="muted">No circulars published yet.</p>
   {% endif %}
-  <a class="btn" href="/notices">All notices</a>
 </section>
 
-<hr>
+<hr style="margin:24px 0">
+
+{# ---- Verified Local Service Providers Directory Banner ---- #}
+<section class="panel" style="margin:0 0 24px 0; padding:20px; border-left:4px solid var(--accent, #059669); background:linear-gradient(to right, rgba(5,150,105,0.06), rgba(13,148,136,0.02));">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px">
+    <div style="max-width:720px">
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px">
+        <span class="tag tag--positive">Community Directory</span>
+        <span class="tag tag--muted">Instant 24x7 Direct Contact</span>
+      </div>
+      <h3 style="margin:0 0 4px 0; font-size:18px">Verified Local Service Providers Directory</h3>
+      <p class="muted mb-0" style="font-size:14px; line-height:1.5">
+        Need a reliable electrician, plumber, mason, carpenter, or repair technician at short notice?
+        Browse community-vetted local contacts serving Aanchal Vihar and Pinjore with direct Call &amp; WhatsApp buttons and verified resident reviews.
+      </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap">
+      <a class="btn btn--primary" href="/services">Browse Directory &rarr;</a>
+      <a class="btn" href="/services/recommend">Recommend a Technician &plus;</a>
+    </div>
+  </div>
+</section>
 
 <section class="grid grid--3">
-  <div class="card">
-    <div class="badge-row"><span class="tag">Contacts</span></div>
-    <h3 class="card__title">Emergency Contacts</h3>
-    <p class="card__meta">Police, fire, ambulance and gate desks.</p>
-    <a class="btn btn--sm" href="/contacts">View contacts</a>
+  <div class="card" style="justify-content:space-between">
+    <div>
+      <div class="badge-row"><span class="tag">Contacts</span></div>
+      <h3 class="card__title" style="margin-top:8px">Emergency Contacts</h3>
+      <p class="card__meta">Police, fire, ambulance, Pinjore/Kalka civic desks, hospitals, and estate utility helplines.</p>
+    </div>
+    <div style="margin-top:12px">
+      <a class="btn btn--sm" href="/contacts">View contacts &rarr;</a>
+    </div>
   </div>
-  <div class="card">
-    <div class="badge-row"><span class="tag tag--accent">Sec. 19 &middot; Sec. 20(3)</span></div>
-    <h3 class="card__title">Right of Inspection</h3>
-    <p class="card__meta">Members have statutory rights to inspect the Register of Members (Form-XII) and confirmed
-      Minutes Books on working hours after reasonable notice (Sec. 19, Sec. 20(3)).</p>
-    <a class="btn btn--sm" href="/login">Sign in to request</a>
+  <div class="card" style="justify-content:space-between">
+    <div>
+      <div class="badge-row"><span class="tag tag--accent">Sec. 19 &middot; Sec. 20(3)</span></div>
+      <h3 class="card__title" style="margin-top:8px">Right of Inspection</h3>
+      <p class="card__meta">Members have statutory rights to inspect the Register of Members (Form-XII) and confirmed
+        Minutes Books on working hours after reasonable notice (Sec. 19, Sec. 20(3)).</p>
+    </div>
+    <div style="margin-top:12px">
+      <a class="btn btn--sm" href="/login">Sign in to request &rarr;</a>
+    </div>
   </div>
-  <div class="card">
-    <div class="badge-row"><span class="tag tag--positive">Rule 11(1) &middot; Form-X</span></div>
-    <h3 class="card__title">New Applicant?</h3>
-    <p class="card__meta">Complete digital Form-X admission application. Mandatory age 21+ (Sec. 16(i)), KYC particulars (Sec. 21(5)), and bank instrument only (Rule 11(1)).</p>
-    <a class="btn btn--sm btn--primary" href="/apply">Start Form-X</a>
+  <div class="card" style="justify-content:space-between">
+    <div>
+      <div class="badge-row"><span class="tag tag--positive">Rule 11(1) &middot; Form-X</span></div>
+      <h3 class="card__title" style="margin-top:8px">New Applicant?</h3>
+      <p class="card__meta">Complete digital Form-X admission application. Mandatory age 21+ (Sec. 16(i)), KYC particulars (Sec. 21(5)), and bank instrument only (Rule 11(1)).</p>
+    </div>
+    <div style="margin-top:12px">
+      <a class="btn btn--sm btn--primary" href="/apply">Start Form-X &rarr;</a>
+    </div>
   </div>
 </section>
 {% endblock %}

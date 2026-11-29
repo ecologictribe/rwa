@@ -63,8 +63,13 @@
         </div>
         <div class="field">
           <label for="portfolio">Portfolio</label>
-          <input type="text" id="portfolio" name="portfolio"
-                 placeholder="Civil &amp; Structural, Security &amp; Gate...">
+          <input type="text" id="portfolio" name="portfolio" list="portfolios_list"
+                 placeholder="Select or type portfolio...">
+          <datalist id="portfolios_list">
+            {% for pf in portfolios %}
+            <option value="{{ pf }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
       </div>
       <div class="field-row">

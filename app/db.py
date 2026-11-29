@@ -137,3 +137,40 @@ def scalar(sql: str, params: Sequence[Any] = (), default: Any = None) -> Any:
         return default
     value = next(iter(row.values()))
     return default if value is None else value
+
+
+def paginate_query(
+    sql: str,
+    params: Sequence[Any] = (),
+    count_sql: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+) -> dict[str, Any]:
+    """Execute a query with LIMIT / OFFSET and return a standardized pagination envelope."""
+    page = max(1, int(page or 1))
+    page_size = max(1, min(100, int(page_size or 25)))
+    offset = (page - 1) * page_size
+
+    if count_sql is None:
+        count_sql = f"SELECT COUNT(*) FROM ({sql})"
+        count_params = params
+    else:
+        count_params = params
+
+    total_count = scalar(count_sql, count_params, default=0) or 0
+    total_pages = max(1, (total_count + page_size - 1) // page_size) if total_count > 0 else 1
+
+    paged_sql = f"{sql} LIMIT {page_size} OFFSET {offset}"
+    items = query_all(paged_sql, params)
+
+    return {
+        "items": items,
+        "page": page,
+        "page_size": page_size,
+        "total_count": total_count,
+        "total_pages": total_pages,
+        "has_prev": page > 1,
+        "has_next": page < total_pages,
+        "prev_page": page - 1 if page > 1 else None,
+        "next_page": page + 1 if page < total_pages else None,
+    }

@@ -292,6 +292,28 @@ CREATE TABLE IF NOT EXISTS form_x_applications (
     created_at            TEXT NOT NULL
 );
 
+-- 14. Member Payment & Deposit Receipts Archive (Rule 11(1) digital convenience ledger)
+CREATE TABLE IF NOT EXISTS member_receipts (
+    id                TEXT PRIMARY KEY,
+    society_id        TEXT NOT NULL REFERENCES societies(id) ON DELETE CASCADE,
+    user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    unit_id           TEXT REFERENCES units(id),
+    title             TEXT NOT NULL,
+    receipt_category  TEXT NOT NULL DEFAULT 'MAINTENANCE',
+    receipt_date      TEXT NOT NULL,
+    amount            REAL,
+    payment_ref       TEXT,
+    storage_path      TEXT NOT NULL,
+    original_filename TEXT NOT NULL,
+    mime_type         TEXT NOT NULL,
+    sha256_checksum   TEXT NOT NULL,
+    notes             TEXT,
+    created_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_member_receipts_user ON member_receipts(user_id);
+CREATE INDEX IF NOT EXISTS idx_member_receipts_unit ON member_receipts(unit_id);
+CREATE INDEX IF NOT EXISTS idx_member_receipts_society ON member_receipts(society_id);
+
 -- Statutory filing / SLA countdown helper view (Sec. 18(1), Sec. 34(2), Rule 19)
 CREATE VIEW IF NOT EXISTS v_statutory_countdowns AS
 SELECT 'FORM_XII' AS form_ref,
@@ -459,3 +481,60 @@ CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status, created_at DESC
 CREATE INDEX IF NOT EXISTS idx_form_x_society ON form_x_applications(society_id);
 CREATE INDEX IF NOT EXISTS idx_form_x_reviewed_by ON form_x_applications(reviewed_by);
 CREATE INDEX IF NOT EXISTS idx_form_x_status ON form_x_applications(status, created_at DESC);
+
+-- 16. Verified Local Service Providers & Resident Reviews Directory
+CREATE TABLE IF NOT EXISTS service_providers (
+    id                      TEXT PRIMARY KEY,
+    society_id              TEXT NOT NULL REFERENCES societies(id) ON DELETE CASCADE,
+    name                    TEXT NOT NULL,
+    trade                   TEXT NOT NULL,
+    trade_label             TEXT NOT NULL,
+    mobile_number           TEXT NOT NULL,
+    alternate_phone         TEXT,
+    whatsapp_number         TEXT,
+    service_area            TEXT NOT NULL DEFAULT 'Aanchal Vihar, Lohgarh, Pinjore',
+    experience_years        INTEGER DEFAULT 1,
+    daily_availability      TEXT DEFAULT '08:00 - 20:00 (Daily)',
+    status                  TEXT NOT NULL DEFAULT 'ACTIVE'
+                            CHECK (status IN ('PENDING_VERIFICATION', 'ACTIVE', 'SUSPENDED', 'REJECTED')),
+    is_verified             INTEGER NOT NULL DEFAULT 0,
+    verification_badge      TEXT,
+    verified_by_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+    verified_at             TEXT,
+    recommended_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+    recommended_by_name     TEXT,
+    recommended_by_house    TEXT,
+    initial_notes           TEXT,
+    rating_avg              REAL NOT NULL DEFAULT 0.0,
+    rating_count            INTEGER NOT NULL DEFAULT 0,
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS service_reviews (
+    id                      TEXT PRIMARY KEY,
+    society_id              TEXT NOT NULL REFERENCES societies(id) ON DELETE CASCADE,
+    provider_id             TEXT NOT NULL REFERENCES service_providers(id) ON DELETE CASCADE,
+    user_id                 TEXT REFERENCES users(id) ON DELETE SET NULL,
+    reviewer_name           TEXT NOT NULL,
+    reviewer_house          TEXT NOT NULL,
+    rating_overall          INTEGER NOT NULL CHECK (rating_overall BETWEEN 1 AND 5),
+    rating_quality          INTEGER CHECK (rating_quality BETWEEN 1 AND 5),
+    rating_punctuality      INTEGER CHECK (rating_punctuality BETWEEN 1 AND 5),
+    rating_pricing          INTEGER CHECK (rating_pricing BETWEEN 1 AND 5),
+    review_title            TEXT,
+    review_text             TEXT NOT NULL,
+    work_done               TEXT,
+    is_approved             INTEGER NOT NULL DEFAULT 1,
+    created_at              TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_service_providers_society ON service_providers(society_id);
+CREATE INDEX IF NOT EXISTS idx_service_providers_verified_by ON service_providers(verified_by_user_id);
+CREATE INDEX IF NOT EXISTS idx_service_providers_recommended_by ON service_providers(recommended_by_user_id);
+CREATE INDEX IF NOT EXISTS idx_service_providers_trade_status ON service_providers(trade, status);
+CREATE INDEX IF NOT EXISTS idx_service_providers_rating ON service_providers(rating_avg DESC);
+
+CREATE INDEX IF NOT EXISTS idx_service_reviews_society ON service_reviews(society_id);
+CREATE INDEX IF NOT EXISTS idx_service_reviews_provider ON service_reviews(provider_id);
+CREATE INDEX IF NOT EXISTS idx_service_reviews_user ON service_reviews(user_id);

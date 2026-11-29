@@ -4,12 +4,26 @@
 <div class="page-head">
   <span class="tag tag--accent">Member Workspace</span>
   <span class="tag">{{ member.role.replace('_',' ').title() }}</span>
-  <span class="tag tag--muted">HRRS Act Sec. 19 &amp; Sec. 20(3) Statutory Rights</span>
+  {% if member.membership_category in ('ASSOCIATE', 'TENURE') %}
+  <span class="tag tag--positive">Resident Tenant &middot; {{ member.membership_category.title() }} Member</span>
+  {% else %}
+  <span class="tag">{{ (member.membership_category or 'ORDINARY').title() }} Member</span>
+  {% endif %}
+  <span class="tag tag--muted">HRRS Act Sec. 14, 19 &amp; Sec. 20(3)</span>
   {% if member.member_serial_no %}<span class="tag tag--muted">Serial {{ member.member_serial_no }}</span>{% endif %}
   <h1>Welcome, {{ member.full_name }}</h1>
-  <p>Your unit, notices, helpdesk tickets and approved documents. Governed under the Haryana Registration and Regulation of
+  <p>Your unit, notices, helpdesk tickets, vehicle parking, and approved documents. Governed under the Haryana Registration and Regulation of
      Societies Act, 2012. This workspace performs no accounting, billing or payment functions.</p>
 </div>
+
+{% if member.membership_category in ('ASSOCIATE', 'TENURE') %}
+<div class="alert" style="background:var(--bg-accent, rgba(46,125,50,0.08)); border-left:4px solid var(--accent); margin-bottom:18px">
+  <p class="alert__title">Tenant / Associate Resident Facilities Active</p>
+  <p class="mb-0 small">
+    You have full resident access to: <strong>Helpdesk &amp; Maintenance Requests</strong>, <strong>Vehicle Parking Registration</strong>, <strong>Society Announcements &amp; Security Advisories</strong>, and <strong>Statutory Document Inspection</strong> (HRRS Act Sec. 14, 19 &amp; 20(3)). Per Sec. 29 &amp; 30, voting rights in Governing Body elections remain with the property owner.
+  </p>
+</div>
+{% endif %}
 
 {# ---- Form-XII 15-day statutory countdown (Sec. 18(1)) ---- #}
 {% if form_xii_due is not none %}
@@ -32,8 +46,8 @@
 <div class="stat-strip" style="margin-bottom:20px">
   <div class="stat">
     <div class="stat__value">{{ unit.canonical_code if unit else '--' }}</div>
-    <div class="stat__label">Your unit</div>
-    <div class="stat__note">Block {{ unit.block_tower if unit else '-' }} &middot; {{ unit.occupancy_status.replace('_',' ') if unit else '' }}</div>
+    <div class="stat__label">House Number</div>
+    <div class="stat__note">{% if unit %}{{ unit.occupancy_status.replace('_',' ').title() }}{% else %}Not allotted{% endif %}</div>
   </div>
   <div class="stat">
     <div class="stat__value">{{ tickets | selectattr('status', 'equalto', 'OPEN') | list | length +
@@ -45,6 +59,11 @@
     <div class="stat__value">{{ docs | length }}</div>
     <div class="stat__label">Documents available</div>
     <div class="stat__note">Minutes, bye-laws and circulars</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value"><a href="/portal/receipts" style="color:inherit; text-decoration:none">Receipts</a></div>
+    <div class="stat__label">Digital Vault</div>
+    <div class="stat__note"><a href="/portal/receipts" style="text-decoration:underline">Archived Payment Slips &rarr;</a></div>
   </div>
   <div class="stat">
     <div class="stat__value">{{ notices | length }}</div>
@@ -75,9 +94,14 @@
           </div>
         </div>
         <div class="field">
-          <label for="subject">Subject</label>
-          <input type="text" id="subject" name="subject" required minlength="5"
-                 placeholder="Short summary of the problem">
+          <label for="subject">Subject *</label>
+          <input type="text" id="subject" name="subject" list="helpdesk_subjects_list" required minlength="5"
+                 placeholder="Select common issue or type summary...">
+          <datalist id="helpdesk_subjects_list">
+            {% for s in helpdesk_subjects %}
+            <option value="{{ s }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
         <div class="field">
           <label for="description">Description</label>
@@ -108,8 +132,8 @@
     <div class="panel__body">
       {% if unit %}
       <dl class="meta">
-        <dt>Unit code</dt><dd class="mono">{{ unit.canonical_code }}</dd>
-        <dt>Block / tower</dt><dd>{{ unit.block_tower }}</dd>
+        <dt>House Number</dt><dd class="mono">{{ unit.canonical_code }}</dd>
+        {% if unit.block_tower %}<dt>Block / Sector</dt><dd>{{ unit.block_tower }}</dd>{% endif %}
         <dt>Type</dt><dd>{{ unit.unit_type }}</dd>
         <dt>Occupancy</dt><dd>{{ unit.occupancy_status.replace('_',' ').title() }}</dd>
         <dt>Parking</dt><dd class="mono">{{ unit.parking_slot or 'Not allotted' }}</dd>
@@ -144,6 +168,7 @@
       {% endif %}
       <div class="btn-group" style="margin-top:14px">
         <a class="btn btn--sm" href="/portal/profile">My profile &amp; Form-XI card</a>
+        <a class="btn btn--sm btn--primary" href="/portal/receipts">My Payment Receipts &rarr;</a>
         <a class="btn btn--sm" href="/portal/documents">Document vault</a>
       </div>
     </div>

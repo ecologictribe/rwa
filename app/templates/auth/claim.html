@@ -21,10 +21,15 @@
     <div class="panel__head"><h2>Verify your record</h2><span class="rule-ref">Flat + Mobile + Email</span></div>
     <div class="panel__body">
       <div class="field">
-        <label for="flat_code">Flat / house / plot number</label>
-        <input type="text" id="flat_code" name="flat_code" required
-               placeholder="BLK-A-0402" autocomplete="off">
-        <p class="field__hint">Canonical unit code as it appears in the register.</p>
+        <label for="flat_code">House No. (3 to 838)</label>
+        <input type="text" id="flat_code" name="flat_code" list="unit_codes_list" required
+               placeholder="e.g. 717" autocomplete="off">
+        <datalist id="unit_codes_list">
+          {% for u in units %}
+          <option value="{{ u.canonical_code }}"></option>
+          {% endfor %}
+        </datalist>
+        <p class="field__hint">Registered house number as it appears in the register (Sec. 18(1)).</p>
       </div>
       <div class="field-row">
         <div class="field">

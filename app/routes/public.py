@@ -58,6 +58,36 @@ def days_between(a: date, b: date) -> int:
 # Home
 # ---------------------------------------------------------------------------
 
+def card_shade_class(c: dict) -> str:
+    """Returns distinctive visual shade tokens for each Governing Body card."""
+    desig = c.get("designation")
+    if desig == "PRESIDENT":
+        return "card--shade-president"
+    elif desig == "VICE_PRESIDENT":
+        return "card--shade-vp"
+    elif desig == "GENERAL_SECRETARY":
+        return "card--shade-sec"
+    elif desig == "JOINT_SECRETARY":
+        return "card--shade-joint-sec"
+    elif desig == "TREASURER":
+        return "card--shade-treasurer"
+
+    port = (c.get("portfolio") or "").lower()
+    if "infra" in port or "road" in port:
+        return "card--shade-infra"
+    elif "horticulture" in port or "green" in port:
+        return "card--shade-horticulture"
+    elif "security" in port or "cctv" in port:
+        return "card--shade-security"
+    elif "water" in port or "sanitation" in port:
+        return "card--shade-water"
+    elif "elect" in port or "solar" in port or "power" in port:
+        return "card--shade-power"
+    elif "legal" in port or "compliance" in port:
+        return "card--shade-legal"
+    return "card--shade-default"
+
+
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request):
     society = db.query_one("SELECT * FROM societies LIMIT 1")
@@ -73,14 +103,21 @@ def home(request: Request):
            WHERE is_public = 1 ORDER BY completion_pct DESC LIMIT 4"""
     )
     committee = db.query_all(
-        """SELECT cm.*, u.full_name FROM committee_members cm
+        """SELECT cm.*, u.full_name, un.canonical_code FROM committee_members cm
            JOIN users u ON u.id = cm.user_id
+           LEFT JOIN units un ON un.id = u.unit_id
            WHERE cm.is_active = 1
            ORDER BY CASE cm.designation
                       WHEN 'PRESIDENT' THEN 1 WHEN 'VICE_PRESIDENT' THEN 2
                       WHEN 'GENERAL_SECRETARY' THEN 3 WHEN 'JOINT_SECRETARY' THEN 4
-                      WHEN 'TREASURER' THEN 5 ELSE 6 END"""
+                      WHEN 'TREASURER' THEN 5 ELSE 6 END,
+                    CASE cm.selection_mode
+                      WHEN 'ELECTED_GBM' THEN 1 WHEN 'ELECTED_COLLEGIUM' THEN 2
+                      ELSE 3 END,
+                    cm.created_at ASC"""
     )
+    for c in committee:
+        c["shade_class"] = card_shade_class(c)
 
     stats = _governance_stats(committee, today)
 
@@ -93,6 +130,11 @@ def home(request: Request):
            FROM tickets"""
     )
 
+    active_members = db.scalar(
+        "SELECT COUNT(*) FROM users WHERE account_status = 'ACTIVE' AND role != 'SUPER_ADMIN'",
+        default=0,
+    ) or 0
+
     return render(
         request,
         "public/home.html",
@@ -104,7 +146,7 @@ def home(request: Request):
             "sla": sla,
             "designation_labels": DESIGNATION_LABELS,
             "status_labels": STATUS_LABELS,
-            "active_members": society["active_member_count"] if society else 0,
+            "active_members": active_members,
         },
     )
 
@@ -134,6 +176,10 @@ def _governance_stats(committee, today: date) -> dict:
         "AND filed_with_registrar_on IS NULL AND date(filing_due_date) < date('now')",
         default=0,
     )
+    active_members = db.scalar(
+        "SELECT COUNT(*) FROM users WHERE account_status = 'ACTIVE' AND role != 'SUPER_ADMIN'",
+        default=0,
+    ) or 0
     return {
         "term_avg_pct": avg_pct,
         "term_days_left": worst_left,
@@ -141,9 +187,7 @@ def _governance_stats(committee, today: date) -> dict:
         "meetings_required": 4,  # Sec. 36(1): at least once per quarter
         "filings_due": filings_due,
         "filings_overdue": filings_overdue,
-        "collegium_active": (db.scalar(
-            "SELECT active_member_count FROM societies LIMIT 1", default=0
-        ) or 0) > 300,
+        "collegium_active": active_members > 300,
     }
 
 
@@ -165,15 +209,21 @@ def governance(request: Request, filter: str = "all"):
     elif filter == "nominated":
         where += " AND cm.selection_mode = 'NOMINATED_COOPTED'"
 
-    cols = "cm.*, u.full_name"
+    cols = "cm.*, u.full_name, un.canonical_code"
     committee = db.query_all(
         f"""SELECT {cols}
-            FROM committee_members cm JOIN users u ON u.id = cm.user_id
+            FROM committee_members cm 
+            JOIN users u ON u.id = cm.user_id
+            LEFT JOIN units un ON un.id = u.unit_id
             WHERE {where}
             ORDER BY CASE cm.designation
                        WHEN 'PRESIDENT' THEN 1 WHEN 'VICE_PRESIDENT' THEN 2
                        WHEN 'GENERAL_SECRETARY' THEN 3 WHEN 'JOINT_SECRETARY' THEN 4
-                       WHEN 'TREASURER' THEN 5 ELSE 6 END""",
+                       WHEN 'TREASURER' THEN 5 ELSE 6 END,
+                     CASE cm.selection_mode
+                       WHEN 'ELECTED_GBM' THEN 1 WHEN 'ELECTED_COLLEGIUM' THEN 2
+                       ELSE 3 END,
+                     cm.created_at ASC""",
         params,
     )
 
@@ -187,7 +237,11 @@ def governance(request: Request, filter: str = "all"):
             "ELECTED_COLLEGIUM": "Elected - Collegium",
             "NOMINATED_COOPTED": "Nominated / Co-Opted",
         }[c["selection_mode"]]
-        if c["filed_with_registrar_on"]:
+        if c["selection_mode"] == "NOMINATED_COOPTED" and "Awaited" in (c.get("election_or_cooption_ref") or ""):
+            c["filing_label"] = "NOMINATION IN PROGRESS"
+            c["filing_class"] = "pill--muted"
+            c["filing_shape"] = "[-]"
+        elif c["filed_with_registrar_on"]:
             c["filing_label"] = f"FILED: {c['filed_with_registrar_on']}"
             c["filing_class"] = "pill--ok"
             c["filing_shape"] = "[OK]"
@@ -195,17 +249,18 @@ def governance(request: Request, filter: str = "all"):
             due = date.fromisoformat(c["filing_due_date"])
             delta = days_between(today, due)
             if delta < 0:
-                c["filing_label"] = f"OVERDUE BY {-delta} DAYS"
+                c["filing_label"] = f"OVERDUE BY {-delta}D"
                 c["filing_class"] = "pill--over"
                 c["filing_shape"] = "[X]"
             elif delta <= 30:
-                c["filing_label"] = f"DUE WITHIN {delta} DAYS"
+                c["filing_label"] = f"DUE IN {delta}D (Sec. 34(4))"
                 c["filing_class"] = "pill--due"
                 c["filing_shape"] = "[DUE]"
             else:
                 c["filing_label"] = f"DUE {c['filing_due_date']}"
                 c["filing_class"] = "pill--muted"
                 c["filing_shape"] = "[-]"
+        c["shade_class"] = card_shade_class(c)
         # Privacy guardrail (4.1): only the opt-in official contact is shown.
         c["show_contact"] = bool(c["public_contact_email"]) and True
 
@@ -294,30 +349,64 @@ def notice_detail(request: Request, slug: str):
 # Contacts & emergency numbers
 # ---------------------------------------------------------------------------
 
+def load_emergency_contacts() -> list[tuple[str, str, str]]:
+    """Loads verified emergency and civic services from research/research.txt if available,
+    with an authoritative local fallback for Pinjore / Kalka / Panchkula (Haryana)."""
+    research_file = Path(__file__).resolve().parent.parent.parent / "research" / "research.txt"
+    if research_file.exists():
+        try:
+            import csv
+            with open(research_file, mode="r", encoding="utf-8") as f:
+                reader = csv.reader(f)
+                rows = [r for r in reader if r and any(c.strip() for c in r)]
+                if rows and rows[0][0].strip().lower() == "service":
+                    return [(r[0].strip(), r[1].strip(), r[2].strip()) for r in rows[1:] if len(r) >= 3]
+        except Exception:
+            pass
+
+    return [
+        ("Police Control Room (Emergency)", "112", "All emergencies (Integrated Haryana ERSS)"),
+        ("Fire & Rescue", "101 / 0172-2560926", "Fire, rescue, evacuation (Panchkula Fire HQ)"),
+        ("Ambulance", "108 / 102", "Medical emergency & patient transport"),
+        ("Women Helpline", "1091 / 181", "Women in distress / domestic abuse"),
+        ("Pinjore Police Station (SHO)", "01733-231403 / 97299-90502", "Local Pinjore police station desk"),
+        ("ACP Kalka (Sub-Division)", "01733-222200 / 97299-90500", "Sub-divisional police supervision (Pinjore-Kalka)"),
+        ("Panchkula Police Control Room", "0172-2582100", "District police control room"),
+        ("District Disaster / DC Control Room", "0172-2566262 / 0172-2561262", "Panchkula district emergency & disaster desk"),
+        ("Nearest Govt. Hospital (SDH Kalka)", "01733-220891", "24x7 Sub-Divisional Hospital emergency (Kalka)"),
+        ("Local Health Centre (PHC Surajpur / Pinjore)", "89264-84848 / 01733-230844", "Primary health centre (134102)"),
+        ("Electricity (UHBVN)", "1912 / 1800-180-1550", "Power outage, line fault, or electrical hazard"),
+        ("Gas Leak (All LPG — Indane, HP, Bharat)", "1906", "24x7 emergency LPG leakage response"),
+        ("LPG Customer Service (All Brands)", "1800-233-3555", "Non-emergency cylinder/regulator service"),
+        ("Municipal Council Kalka-Pinjore", "01733-220818", "Civic emergencies, stray cattle, waterlogging, sanitation"),
+    ]
+
+
 @router.get("/contacts", response_class=HTMLResponse)
 def contacts(request: Request):
     society = db.query_one("SELECT * FROM societies LIMIT 1")
     committee = db.query_all(
-        """SELECT cm.*, u.full_name FROM committee_members cm
+        """SELECT cm.*, u.full_name, un.canonical_code 
+           FROM committee_members cm
            JOIN users u ON u.id = cm.user_id
-           WHERE cm.is_active = 1 ORDER BY cm.designation"""
+           LEFT JOIN units un ON un.id = u.unit_id
+           WHERE cm.is_active = 1 
+           ORDER BY CASE cm.designation
+                      WHEN 'PRESIDENT' THEN 1 WHEN 'VICE_PRESIDENT' THEN 2
+                      WHEN 'GENERAL_SECRETARY' THEN 3 WHEN 'JOINT_SECRETARY' THEN 4
+                      WHEN 'TREASURER' THEN 5 ELSE 6 END,
+                    CASE cm.selection_mode
+                      WHEN 'ELECTED_GBM' THEN 1 WHEN 'ELECTED_COLLEGIUM' THEN 2
+                      ELSE 3 END,
+                    cm.created_at ASC"""
     )
     for c in committee:
         c["designation_label"] = DESIGNATION_LABELS.get(c["designation"], c["designation"])
+        c["shade_class"] = card_shade_class(c)
         # Privacy guardrail: personal numbers are never published.
         c["show_contact"] = bool(c["public_contact_email"])
 
-    emergency = [
-        ("Police Control Room", "112", "All emergencies"),
-        ("Fire & Rescue", "101", "Fire, rescue, evacuation"),
-        ("Ambulance", "108", "Medical emergency"),
-        ("Women Helpline", "1091", "Women in distress"),
-        ("Gurugram Police Control", "0124-2455111", "City control room"),
-        ("Electricity (DHBVN)", "1912", "Power outage / shock"),
-        ("Gas Leak (HP Gas)", "1800-233-3555", "LPG emergency"),
-        ("Society Security -- Gate 1", "0124-4567890", "24x7 gate desk"),
-        ("Society Security -- Gate 2", "0124-4567891", "24x7 gate desk"),
-    ]
+    emergency = load_emergency_contacts()
     return render(
         request,
         "public/contacts.html",
@@ -338,7 +427,11 @@ def apply_form(
 ):
     units = db.query_all(
         """SELECT u.*, (SELECT COUNT(*) FROM users x WHERE x.unit_id = u.id) AS occupants
-           FROM units u ORDER BY u.canonical_code"""
+           FROM units u
+           ORDER BY
+             CASE WHEN u.canonical_code GLOB '[0-9]*' THEN 0 ELSE 1 END,
+             CAST(u.canonical_code AS INTEGER),
+             u.canonical_code"""
     )
     return render(
         request,
@@ -431,23 +524,28 @@ async def apply_submit(
     if not residential_address.strip():
         residential_address = permanent_address
 
-    # --- Optional Aadhaar validation (optional per member convenience) -----
+    # --- Mandatory Aadhaar & Educational Qualification (Sec. 21(5)) -------
     clean_aadhaar = aadhaar_number.replace(" ", "").replace("-", "")
-    if clean_aadhaar and (len(clean_aadhaar) != 12 or not clean_aadhaar.isdigit()):
-        errors.append("Aadhaar Number must be a valid 12-digit number (or leave blank if providing later).")
+    if not clean_aadhaar or len(clean_aadhaar) != 12 or not clean_aadhaar.isdigit():
+        errors.append("Aadhaar Number is mandatory and must be a valid 12-digit numeric UID (Sec. 21(5)).")
+    if not qualification.strip():
+        errors.append("Educational / Professional Qualification is mandatory under Society Bye-laws (Sec. 21(5)).")
+    if not occupation.strip():
+        errors.append("Occupation is mandatory (Rule 11(1)).")
 
     # --- Rule 11(1): cash is strictly disabled ---------------------------
     if fee_instrument_type.upper() in {"CASH", "CASH_", "NOTES"}:
         errors.append(
             "Rule 11(1): admission fee must be paid from the applicant's own "
-            "bank account by cheque / demand draft / pay order. Cash is not accepted."
+            "bank account by UPI / QR code / online transfer / cheque / demand draft / pay order. Cash is not accepted."
         )
-    if fee_instrument_type not in {"CHEQUE", "DEMAND_DRAFT", "PAY_ORDER"}:
-        errors.append("Select a non-cash bank instrument (cheque, demand draft or pay order).")
+    ALLOWED_FEE_INSTRUMENTS = {"UPI_QR", "ONLINE_TRANSFER", "CHEQUE", "DEMAND_DRAFT", "PAY_ORDER"}
+    if fee_instrument_type not in ALLOWED_FEE_INSTRUMENTS:
+        errors.append("Select a valid non-cash payment instrument (UPI/QR, Online Transfer, Cheque, Demand Draft, or Pay Order).")
     if not fee_instrument_number.strip():
-        errors.append("Bank instrument number is required (Rule 11(1)).")
+        errors.append("Payment transaction reference, UTR, or cheque number is required (Rule 11(1)).")
     if not fee_instrument_bank.strip():
-        errors.append("Issuing bank name is required (Rule 11(1)).")
+        errors.append("Bank or payment app name is required (Rule 11(1)).")
     try:
         date.fromisoformat(fee_instrument_date)
     except ValueError:
@@ -571,3 +669,282 @@ async def apply_submit(
         f"Reference: {app_id[:8].upper()}",
     )
     return RedirectResponse(url="/apply?submitted=1", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Verified Local Service Providers Directory (Proposal Notice Feature)
+# ---------------------------------------------------------------------------
+
+SERVICE_TRADES = {
+    "ELECTRICIAN": "Electrician & Inverter",
+    "PLUMBER": "Plumber & Sanitary",
+    "MASON": "Mason & Civil Works",
+    "CARPENTER": "Carpenter & Wood Work",
+    "APPLIANCE_REPAIR": "Appliance Repair",
+    "AC_REFRIGERATION": "AC & Refrigeration",
+    "RO_PURIFIER": "RO Water Purifier",
+    "WELDER_FABRICATOR": "Welder & Gate Fabrication",
+    "PAINTER": "Painter & Waterproofing",
+    "GARDENER": "Gardener & Lawn Care",
+    "SANITATION": "Sanitation & Cleaning",
+}
+
+
+@router.get("/services", response_class=HTMLResponse)
+def services_directory(
+    request: Request,
+    trade: str = "ALL",
+    verified_only: str = "0",
+    q: str = "",
+):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    where = "society_id = ? AND status = 'ACTIVE'"
+    params = [society["id"]]
+
+    if trade and trade != "ALL":
+        where += " AND trade = ?"
+        params.append(trade)
+
+    if verified_only == "1":
+        where += " AND is_verified = 1"
+
+    if q.strip():
+        where += " AND (name LIKE ? OR trade_label LIKE ? OR mobile_number LIKE ? OR initial_notes LIKE ?)"
+        term = f"%{q.strip()}%"
+        params.extend([term, term, term, term])
+
+    providers = db.query_all(
+        f"""SELECT * FROM service_providers
+            WHERE {where}
+            ORDER BY is_verified DESC, rating_avg DESC, rating_count DESC, created_at DESC""",
+        params,
+    )
+
+    stats = {
+        "total_active": db.scalar("SELECT COUNT(*) FROM service_providers WHERE society_id = ? AND status = 'ACTIVE'", (society["id"],), default=0),
+        "total_verified": db.scalar("SELECT COUNT(*) FROM service_providers WHERE society_id = ? AND status = 'ACTIVE' AND is_verified = 1", (society["id"],), default=0),
+        "total_reviews": db.scalar("SELECT COUNT(*) FROM service_reviews WHERE society_id = ? AND is_approved = 1", (society["id"],), default=0),
+        "trades_count": len(set(p["trade"] for p in providers)) if providers else 0,
+        "pending_submissions": db.scalar("SELECT COUNT(*) FROM service_providers WHERE society_id = ? AND status = 'PENDING_VERIFICATION'", (society["id"],), default=0),
+    }
+
+    return render(
+        request,
+        "public/services.html",
+        {
+            "society": society,
+            "providers": providers,
+            "stats": stats,
+            "trades": SERVICE_TRADES,
+            "current_trade": trade,
+            "verified_only": verified_only,
+            "q": q.strip(),
+        },
+    )
+
+
+@router.get("/services/recommend", response_class=HTMLResponse)
+def service_recommend_form(request: Request, submitted: str = "0"):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    return render(
+        request,
+        "public/service_recommend.html",
+        {
+            "society": society,
+            "trades": SERVICE_TRADES,
+            "submitted": submitted == "1",
+            "errors": {},
+            "values": {},
+        },
+    )
+
+
+@router.post("/services/recommend", response_class=HTMLResponse)
+def service_recommend_submit(
+    request: Request,
+    name: str = Form(...),
+    trade: str = Form(...),
+    mobile_number: str = Form(...),
+    alternate_phone: str = Form(""),
+    whatsapp_number: str = Form(""),
+    service_area: str = Form("Aanchal Vihar, Lohgarh, Pinjore"),
+    experience_years: str = Form("1"),
+    daily_availability: str = Form("08:00 - 20:00 (Daily)"),
+    recommended_by_name: str = Form(...),
+    recommended_by_house: str = Form(...),
+    notes: str = Form(""),
+):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    errors = {}
+    values = {
+        "name": name, "trade": trade, "mobile_number": mobile_number,
+        "alternate_phone": alternate_phone, "whatsapp_number": whatsapp_number,
+        "service_area": service_area, "experience_years": experience_years,
+        "daily_availability": daily_availability,
+        "recommended_by_name": recommended_by_name,
+        "recommended_by_house": recommended_by_house,
+        "notes": notes,
+    }
+
+    if not name.strip():
+        errors["name"] = "Technician / Provider Name is required."
+    clean_mob = mobile_number.replace(" ", "").replace("-", "").replace("+", "")
+    if len(clean_mob) < 10 or not clean_mob.isdigit():
+        errors["mobile_number"] = "Valid 10-digit mobile number is required for direct call contact."
+    if not recommended_by_name.strip():
+        errors["recommended_by_name"] = "Recommender name is required for verification authenticity."
+    if not recommended_by_house.strip():
+        errors["recommended_by_house"] = "House / Unit number is required (e.g. House 717)."
+
+    if errors:
+        return render(
+            request,
+            "public/service_recommend.html",
+            {
+                "society": society,
+                "trades": SERVICE_TRADES,
+                "submitted": False,
+                "errors": errors,
+                "values": values,
+            },
+            status_code=422,
+        )
+
+    try:
+        exp = int(experience_years.strip())
+    except ValueError:
+        exp = 1
+
+    clean_wa = whatsapp_number.replace(" ", "").replace("-", "").replace("+", "") or clean_mob
+
+    prov_id = db.new_id()
+    now_iso = db.utcnow()
+    trade_label = SERVICE_TRADES.get(trade, trade.title())
+
+    db.execute(
+        """INSERT INTO service_providers (
+            id, society_id, name, trade, trade_label, mobile_number,
+            alternate_phone, whatsapp_number, service_area, experience_years,
+            daily_availability, status, is_verified, verification_badge,
+            recommended_by_name, recommended_by_house, initial_notes,
+            created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            prov_id, society["id"], name.strip(), trade, trade_label, clean_mob,
+            alternate_phone.strip() or None, clean_wa, service_area.strip(), exp,
+            daily_availability.strip(), "PENDING_VERIFICATION", 0, None,
+            recommended_by_name.strip(), recommended_by_house.strip(), notes.strip() or None,
+            now_iso, now_iso
+        ),
+    )
+
+    audit.log(
+        action="SERVICE_PROVIDER_RECOMMEND",
+        rule_ref="CIVIC_SERVICE_DIRECTORY_CROWDSOURCE",
+        entity_type="service_provider",
+        entity_id=prov_id,
+        diff={"name": {"old_value": None, "new_value": name.strip()}, "trade": {"old_value": None, "new_value": trade}},
+        society_id=society["id"],
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(
+        request,
+        f"Thank you! Recommendation for '{name.strip()}' ({trade_label}) submitted successfully. "
+        "The RWA team will verify the contact and publish it to the Verified Directory."
+    )
+    return RedirectResponse(url="/services/recommend?submitted=1", status_code=303)
+
+
+@router.get("/services/{provider_id}", response_class=HTMLResponse)
+def service_provider_detail(request: Request, provider_id: str):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    provider = db.query_one("SELECT * FROM service_providers WHERE id = ?", (provider_id,))
+    if not provider:
+        return render(request, "error.html", {"status_code": 404, "message": "Service provider not found."}, status_code=404)
+
+    reviews = db.query_all(
+        """SELECT * FROM service_reviews
+           WHERE provider_id = ? AND is_approved = 1
+           ORDER BY created_at DESC""",
+        (provider_id,),
+    )
+
+    quality_avg = round(sum(r["rating_quality"] or r["rating_overall"] for r in reviews) / len(reviews), 1) if reviews else 0.0
+    punctuality_avg = round(sum(r["rating_punctuality"] or r["rating_overall"] for r in reviews) / len(reviews), 1) if reviews else 0.0
+    pricing_avg = round(sum(r["rating_pricing"] or r["rating_overall"] for r in reviews) / len(reviews), 1) if reviews else 0.0
+
+    return render(
+        request,
+        "public/service_detail.html",
+        {
+            "society": society,
+            "provider": provider,
+            "reviews": reviews,
+            "quality_avg": quality_avg,
+            "punctuality_avg": punctuality_avg,
+            "pricing_avg": pricing_avg,
+            "trades": SERVICE_TRADES,
+        },
+    )
+
+
+@router.post("/services/{provider_id}/reviews", response_class=HTMLResponse)
+def service_provider_add_review(
+    request: Request,
+    provider_id: str,
+    reviewer_name: str = Form(...),
+    reviewer_house: str = Form(...),
+    rating_overall: int = Form(...),
+    rating_quality: int = Form(5),
+    rating_punctuality: int = Form(5),
+    rating_pricing: int = Form(5),
+    work_done: str = Form(""),
+    review_title: str = Form(""),
+    review_text: str = Form(...),
+):
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    provider = db.query_one("SELECT * FROM service_providers WHERE id = ?", (provider_id,))
+    if not provider:
+        return render(request, "error.html", {"status_code": 404, "message": "Service provider not found."}, status_code=404)
+
+    rev_id = db.new_id()
+    now_iso = db.utcnow()
+
+    db.execute(
+        """INSERT INTO service_reviews (
+            id, society_id, provider_id, reviewer_name, reviewer_house,
+            rating_overall, rating_quality, rating_punctuality, rating_pricing,
+            review_title, review_text, work_done, is_approved, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            rev_id, society["id"], provider_id, reviewer_name.strip(), reviewer_house.strip(),
+            rating_overall, rating_quality, rating_punctuality, rating_pricing,
+            review_title.strip() or None, review_text.strip(), work_done.strip() or None, 1, now_iso
+        ),
+    )
+
+    agg = db.query_one(
+        "SELECT COUNT(*) as count, AVG(rating_overall) as avg_score FROM service_reviews WHERE provider_id = ? AND is_approved = 1",
+        (provider_id,),
+    )
+    new_count = agg["count"] or 0
+    new_avg = round(agg["avg_score"] or 0.0, 1)
+
+    db.execute(
+        "UPDATE service_providers SET rating_avg = ?, rating_count = ?, updated_at = ? WHERE id = ?",
+        (new_avg, new_count, now_iso, provider_id),
+    )
+
+    audit.log(
+        action="SERVICE_REVIEW_ADD",
+        rule_ref="COMMUNITY_SERVICE_FEEDBACK_SUBMIT",
+        entity_type="service_review",
+        entity_id=rev_id,
+        diff={"provider_id": {"old_value": None, "new_value": provider_id}, "score": {"old_value": None, "new_value": rating_overall}},
+        society_id=society["id"],
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(request, f"Thank you! Your verified review for '{provider['name']}' has been published.")
+    return RedirectResponse(url=f"/services/{provider_id}#reviews", status_code=303)

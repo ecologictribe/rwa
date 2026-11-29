@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+{% block title %}{{ provider.name }} ({{ provider.trade_label }}) -- Verified Service Directory -- {{ society.name }}{% endblock %}
+
+{% block content %}
+<div class="page-head" style="border-bottom-width:1px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px">
+    <div>
+      <div class="badge-row" style="margin-bottom:6px">
+        <a href="/services" class="tag tag--muted">&larr; Back to Directory</a>
+        <span class="tag tag--designation">{{ provider.trade_label }}</span>
+        {% if provider.is_verified %}
+        <span class="tag tag--positive">[SOCIETY VERIFIED]</span>
+        {% endif %}
+        {% if provider.verification_badge == 'COMMUNITY_RECOMMENDED' %}
+        <span class="tag tag--accent">Community Recommended</span>
+        {% endif %}
+      </div>
+      <h1 style="margin:4px 0">{{ provider.name }}</h1>
+      <p class="muted" style="margin-top:4px">
+        Serving <strong>{{ provider.service_area }}</strong> &middot; {{ provider.experience_years }} Years Experience
+      </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap">
+      <a class="btn btn--primary" href="tel:{{ provider.mobile_number|replace(' ','')|replace('-','') }}">
+        📞 Call {{ provider.mobile_number }}
+      </a>
+      {% if provider.whatsapp_number %}
+      <a class="btn" href="https://wa.me/91{{ provider.whatsapp_number|replace(' ','')|replace('-','') }}?text=Hello%20{{ provider.name|urlencode }},%20I%20got%20your%20contact%20from%20Aanchal%20Vihar%20RWA%20Directory." target="_blank" rel="noopener" style="background:#25d366; color:#ffffff; border-color:#20ba5a">
+        💬 Chat on WhatsApp
+      </a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid grid--wide" style="margin-top:20px; align-items:start">
+  {# Left Column: Details & Verification Dossier #}
+  <div>
+    <section class="panel">
+      <div class="panel__head"><h2>Technician Dossier &amp; Service Profile</h2></div>
+      <div class="panel__body">
+        <dl class="meta">
+          <dt>Full Name</dt><dd><strong>{{ provider.name }}</strong></dd>
+          <dt>Trade / Skill</dt><dd class="tag tag--designation">{{ provider.trade_label }}</dd>
+          <dt>Primary Phone</dt>
+          <dd class="mono">
+            <a href="tel:{{ provider.mobile_number|replace(' ','')|replace('-','') }}">{{ provider.mobile_number }}</a>
+          </dd>
+          {% if provider.alternate_phone %}
+          <dt>Alternate Phone</dt><dd class="mono"><a href="tel:{{ provider.alternate_phone }}">{{ provider.alternate_phone }}</a></dd>
+          {% endif %}
+          {% if provider.whatsapp_number %}
+          <dt>WhatsApp</dt><dd class="mono">+91 {{ provider.whatsapp_number }}</dd>
+          {% endif %}
+          <dt>Service Territory</dt><dd>{{ provider.service_area }}</dd>
+          <dt>Trade Experience</dt><dd class="mono">{{ provider.experience_years }} Years</dd>
+          <dt>Operating Hours</dt><dd>{{ provider.daily_availability }}</dd>
+          <dt>Verification Status</dt>
+          <dd>
+            {% if provider.is_verified %}
+            <span class="pill pill--ok">[OK] VERIFIED BY RWA</span>
+            {% else %}
+            <span class="pill pill--due">[-] PENDING VERIFICATION</span>
+            {% endif %}
+          </dd>
+          {% if provider.recommended_by_name %}
+          <dt>Recommender</dt>
+          <dd><strong>{{ provider.recommended_by_name }}</strong> &middot; <span class="tag tag--accent">{{ provider.recommended_by_house }}</span></dd>
+          {% endif %}
+        </dl>
+        <hr class="soft">
+        <h4 style="margin:10px 0 4px 0; font-size:0.9rem">Specialization Notes</h4>
+        <p class="small muted" style="line-height:1.45; margin:0">
+          {{ provider.initial_notes or 'General household and estate technical maintenance.' }}
+        </p>
+      </div>
+    </section>
+
+    {# Ratings Breakdown Card #}
+    <section class="panel" style="margin-top:20px">
+      <div class="panel__head"><h2>Community Trust &amp; Quality Metrics</h2></div>
+      <div class="panel__body">
+        <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap; margin-bottom:14px">
+          <div>
+            <div style="font-size:2.4rem; font-weight:800; line-height:1; color:#d97706">
+              {{ provider.rating_avg or '5.0' }}
+            </div>
+            <div class="small muted" style="margin-top:4px">out of 5.0 stars</div>
+          </div>
+          <div style="flex:1 1 200px">
+            <div class="meter-label"><span>Work Quality</span><span>{{ quality_avg or '5.0' }} / 5.0</span></div>
+            <div class="meter"><span class="meter__fill" style="width:{{ (quality_avg / 5.0) * 100 }}%"></span></div>
+
+            <div class="meter-label" style="margin-top:8px"><span>Punctuality</span><span>{{ punctuality_avg or '5.0' }} / 5.0</span></div>
+            <div class="meter"><span class="meter__fill" style="width:{{ (punctuality_avg / 5.0) * 100 }}%"></span></div>
+
+            <div class="meter-label" style="margin-top:8px"><span>Fair Pricing</span><span>{{ pricing_avg or '5.0' }} / 5.0</span></div>
+            <div class="meter"><span class="meter__fill" style="width:{{ (pricing_avg / 5.0) * 100 }}%"></span></div>
+          </div>
+        </div>
+        <p class="rule-ref muted mb-0">
+          Aggregated strictly from verified Aanchal Vihar households and resident service tickets.
+        </p>
+      </div>
+    </section>
+  </div>
+
+  {# Right Column: Reviews & Add Feedback #}
+  <div>
+    {# Verified Reviews Ledger #}
+    <section class="panel" id="reviews">
+      <div class="panel__head">
+        <h2>Verified Resident Reviews ({{ reviews|length }})</h2>
+        <a class="btn btn--sm" href="#write-review">+ Rate Technician</a>
+      </div>
+      <div class="panel__body">
+        {% if reviews %}
+        <div style="display:flex; flex-direction:column; gap:16px">
+          {% for r in reviews %}
+          <div style="border-bottom:1px solid var(--border-soft); padding-bottom:14px">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:6px">
+              <div>
+                <strong>{{ r.reviewer_name }}</strong>
+                <span class="tag tag--accent" style="font-size:10px">{{ r.reviewer_house }}</span>
+              </div>
+              <div style="color:#d97706; font-size:0.9rem">
+                {% for _ in range(r.rating_overall) %}★{% endfor %}
+              </div>
+            </div>
+
+            {% if r.review_title %}
+            <h4 style="margin:6px 0 2px 0; font-size:0.95rem">{{ r.review_title }}</h4>
+            {% endif %}
+            <p style="margin:4px 0 6px 0; font-size:0.88rem; line-height:1.4">{{ r.review_text }}</p>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem" class="muted">
+              {% if r.work_done %}
+              <span><strong>Work:</strong> {{ r.work_done }}</span>
+              {% else %}
+              <span></span>
+              {% endif %}
+              <span class="mono">{{ r.created_at[:10] }}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted">No resident reviews posted yet for this provider.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {# Submit Review Form #}
+    <section class="panel" id="write-review" style="margin-top:20px">
+      <div class="panel__head"><h2>Rate &amp; Share Your Experience</h2></div>
+      <div class="panel__body">
+        <form method="post" action="/services/{{ provider.id }}/reviews">
+          <div class="field-row field-row--2">
+            <div class="field">
+              <label for="rev_name">Your Name *</label>
+              <input type="text" id="rev_name" name="reviewer_name" required placeholder="e.g. Sh. Puneet Arora">
+            </div>
+            <div class="field">
+              <label for="rev_house">Your House No. *</label>
+              <input type="text" id="rev_house" name="reviewer_house" required placeholder="e.g. House 717">
+            </div>
+          </div>
+
+          <div class="field-row field-row--2" style="margin-top:12px">
+            <div class="field">
+              <label for="rev_rating">Overall Star Rating (1 to 5) *</label>
+              <select id="rev_rating" name="rating_overall" required>
+                <option value="5" selected>5 ★★★★★ -- Excellent</option>
+                <option value="4">4 ★★★★☆ -- Very Good</option>
+                <option value="3">3 ★★★☆☆ -- Average</option>
+                <option value="2">2 ★★☆☆☆ -- Poor</option>
+                <option value="1">1 ★☆☆☆☆ -- Dissatisfied</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rev_work">Work Performed</label>
+              <input type="text" id="rev_work" name="work_done" placeholder="e.g. Inverter wiring / Tap leakage fix">
+            </div>
+          </div>
+
+          <div class="field-row field-row--3" style="margin-top:12px">
+            <div class="field">
+              <label for="rev_quality">Work Quality</label>
+              <select id="rev_quality" name="rating_quality">
+                <option value="5" selected>5 - Top Quality</option>
+                <option value="4">4 - Good</option>
+                <option value="3">3 - Average</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rev_punc">Punctuality</label>
+              <select id="rev_punc" name="rating_punctuality">
+                <option value="5" selected>5 - On Time</option>
+                <option value="4">4 - Slight Delay</option>
+                <option value="3">3 - Late</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rev_price">Pricing</label>
+              <select id="rev_price" name="rating_pricing">
+                <option value="5" selected>5 - Very Fair</option>
+                <option value="4">4 - Reasonable</option>
+                <option value="3">3 - Expensive</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top:12px">
+            <label for="rev_title">Review Title</label>
+            <input type="text" id="rev_title" name="review_title" placeholder="e.g. Fast response and fair price">
+          </div>
+
+          <div class="field" style="margin-top:12px">
+            <label for="rev_text">Feedback &amp; Recommendation Details *</label>
+            <textarea id="rev_text" name="review_text" rows="3" required placeholder="Describe the service quality, behavior, and whether you would recommend them to other society families..."></textarea>
+          </div>
+
+          <div style="margin-top:14px">
+            <button type="submit" class="btn btn--primary">Publish Verified Review &rarr;</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

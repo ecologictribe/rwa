@@ -1,24 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Administration -- {{ society.name }}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <span class="tag tag--accent">Operations Workspace</span>
-  <span class="tag">{{ principal.role.replace('_',' ').title() }}</span>
-  <span class="tag tag--muted">RBAC enforced server-side</span>
-  <h1>Administration</h1>
-  <p>Six asynchronous tabs, loaded on demand so the initial page weight stays
-     inside the 60 KB budget (spec 5.2).</p>
+<div class="page-head" style="margin-bottom:14px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+    <div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px">
+        <span class="tag tag--accent">Operations Workspace</span>
+        <span class="tag">{{ principal.role.replace('_',' ').title() }}</span>
+        <span class="tag tag--muted">RBAC enforced server-side</span>
+      </div>
+      <h1 style="margin:0 0 4px 0">Administration</h1>
+      <p class="muted mb-0">
+        Governing Body administration desk, compliance pulse and operational telemetry for {{ society.name }}.
+      </p>
+    </div>
+    <div style="font-size:11px; text-align:right" class="muted">
+      Tamper-evident audit active &middot; <span class="mono">HRRS Sec. 39</span>
+    </div>
+  </div>
 </div>
 
-<nav class="tabs" role="tablist" aria-label="Administration sections">
-  {% for id, label in tabs %}
-  <a href="/admin?tab={{ id }}"
-     role="tab"
-     {% if active_tab == id %}aria-current="page" aria-selected="true"{% else %}aria-selected="false"{% endif %}>
-    {{ id }}. {{ label }}
-  </a>
-  {% endfor %}
-</nav>
+{# Scrollable Tab Bar for Mobiles and Tablets #}
+<div class="tabs-wrap">
+  <nav class="tabs" role="tablist" aria-label="Administration sections">
+    {% for id, label in tabs %}
+    <a href="/admin?tab={{ id }}"
+       role="tab"
+       {% if active_tab == id %}aria-current="page" aria-selected="true"{% else %}aria-selected="false"{% endif %}>
+      {{ id }}. {{ label }}
+    </a>
+    {% endfor %}
+  </nav>
+</div>
 
 {# Tab content is fetched over HTMX; a plain link also works without JS. #}
 <div class="tab-panel" id="admin-tab" role="tabpanel"
@@ -29,35 +42,85 @@
   </noscript>
 </div>
 
-<hr>
+<p class="rule-ref muted" style="margin-top:14px; font-size:11px">
+  Six asynchronous tabs, loaded on demand so the initial page weight stays inside the 60 KB budget (spec 5.2).
+</p>
 
+<hr style="margin: 24px 0 18px 0">
+
+{# Grouped Quick Actions by Task Workflow #}
 <section aria-labelledby="quick-h">
-  <h2 id="quick-h" class="visually-hidden">Quick actions</h2>
-  <div class="btn-group">
-    {% if principal.can('enter_directory') %}
-    <a class="btn" href="/admin/directory">Membership directory</a>
-    {% endif %}
-    {% if principal.can('approve_member') %}
-    <a class="btn" href="/admin/admissions">Form-X admissions</a>
-    {% endif %}
-    {% if principal.can('publish_announcement') or principal.can('draft_announcement') %}
-    <a class="btn" href="/admin/announcements">Announcements</a>
-    {% endif %}
-    {% if principal.can('escalate_ticket') or principal.can('log_walkin_ticket') %}
-    <a class="btn" href="/admin/tickets">Helpdesk queue</a>
-    {% endif %}
-    {% if principal.can('manage_committee') %}
-    <a class="btn" href="/admin/committee">Governing Body</a>
-    {% endif %}
-    {% if principal.can('manage_initiatives') %}
-    <a class="btn" href="/admin/initiatives">Civic initiatives</a>
-    {% endif %}
-    {% if principal.can('upload_documents') %}
-    <a class="btn" href="/admin/vault">Document vault</a>
-    {% endif %}
-    {% if principal.can('export_registers') %}
-    <a class="btn btn--primary" href="/admin/exports">Statutory exports</a>
-    {% endif %}
+  <h2 id="quick-h" style="font-size:16px; margin-bottom:12px">Desk Quick Actions</h2>
+  <div class="grid grid--3" style="gap:14px">
+    {# Group 1: Members & Admissions #}
+    <div class="panel" style="margin:0; padding:14px">
+      <h3 style="font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft); margin:0 0 10px 0; font-weight:700">
+        Members &amp; Admissions
+      </h3>
+      <div style="display:flex; flex-direction:column; gap:8px">
+        {% if principal.can('enter_directory') %}
+        <a class="btn btn--sm" href="/admin/directory" style="justify-content:flex-start">
+          Membership Directory &rarr;
+        </a>
+        {% endif %}
+        {% if principal.can('approve_member') %}
+        <a class="btn btn--sm" href="/admin/admissions" style="justify-content:flex-start">
+          Form-X Admissions &rarr;
+        </a>
+        {% endif %}
+      </div>
+    </div>
+
+    {# Group 2: Governance & Desk Operations #}
+    <div class="panel" style="margin:0; padding:14px">
+      <h3 style="font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft); margin:0 0 10px 0; font-weight:700">
+        Governance &amp; Desk
+      </h3>
+      <div style="display:flex; flex-direction:column; gap:8px">
+        {% if principal.can('publish_announcement') or principal.can('draft_announcement') %}
+        <a class="btn btn--sm" href="/admin/announcements" style="justify-content:flex-start">
+          Announcements &rarr;
+        </a>
+        {% endif %}
+        <a class="btn btn--sm" href="/admin/services" style="justify-content:flex-start">
+          Service Providers Desk &rarr;
+        </a>
+        {% if principal.can('manage_committee') %}
+        <a class="btn btn--sm" href="/admin/committee" style="justify-content:flex-start">
+          Governing Body &rarr;
+        </a>
+        {% endif %}
+        {% if principal.can('manage_initiatives') %}
+        <a class="btn btn--sm" href="/admin/initiatives" style="justify-content:flex-start">
+          Civic Initiatives &rarr;
+        </a>
+        {% endif %}
+        {% if principal.can('escalate_ticket') or principal.can('log_walkin_ticket') %}
+        <a class="btn btn--sm" href="/admin/tickets" style="justify-content:flex-start">
+          Helpdesk Queue &rarr;
+        </a>
+        {% endif %}
+      </div>
+    </div>
+
+    {# Group 3: Records & Statutory Compliance #}
+    <div class="panel" style="margin:0; padding:14px">
+      <h3 style="font-size:12px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft); margin:0 0 10px 0; font-weight:700">
+        Records &amp; Compliance
+      </h3>
+      <div style="display:flex; flex-direction:column; gap:8px">
+        {% if principal.can('upload_documents') %}
+        <a class="btn btn--sm" href="/admin/vault" style="justify-content:flex-start">
+          Document Vault &rarr;
+        </a>
+        {% endif %}
+        {% if principal.can('export_registers') %}
+        <a class="btn btn--sm btn--primary" href="/admin/exports" style="justify-content:flex-start">
+          Statutory Exports (Rule 23) &rarr;
+        </a>
+        {% endif %}
+      </div>
+    </div>
   </div>
 </section>
 {% endblock %}

@@ -1,108 +1,331 @@
 {% extends "base.html" %}
 {% block title %}Announcements -- {{ society.name }}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <span class="tag">HRRS Act Sec. 10(2) &middot; Rule 6</span>
-  <span class="tag tag--muted">Governing Body Desk (Sec. 34)</span>
-  <h1>Publish &amp; Manage Notices</h1>
-  <p>Priority tags, optional document attachment and a public / member visibility
-     toggle. Published notices carry statutory society identity (Sec. 10(2) &amp; Rule 6) and a one-tap sharing toolkit (spec 5.4).</p>
-</div>
-
-<div class="btn-group" style="margin-bottom:18px">
-  <a class="btn" href="/admin">Back to dashboard</a>
-  <a class="btn btn--primary" href="/admin/announcements/export/csv">Export Notices (CSV)</a>
-  <a class="btn" href="/notices">View public notices</a>
-</div>
-
-<div class="grid grid--wide">
-  <form method="post" action="/admin/announcements" class="panel">
-    <div class="panel__head"><h2>New announcement</h2><span class="rule-ref">Markdown supported</span></div>
-    <div class="panel__body">
-      <div class="field">
-        <label for="title">Title</label>
-        <input type="text" id="title" name="title" required minlength="3" maxlength="160"
-               placeholder="Water supply interruption -- Tower B">
+<div class="page-head" style="margin-bottom:14px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px">
+    <div>
+      <div style="display:flex; gap:8px; align-items:center; margin-bottom:6px">
+        <span class="tag">HRRS Act Sec. 10(2) &middot; Rule 6</span>
+        <span class="tag tag--muted">Governing Body Desk (Sec. 34)</span>
       </div>
-      <div class="field-row">
-        <div class="field">
-          <label for="priority">Priority</label>
-          <select id="priority" name="priority">
-            <option value="GENERAL">General</option>
-            <option value="URGENT">Urgent</option>
-            <option value="SHUTDOWN">Shutdown</option>
-            <option value="AGM_NOTICE">AGM notice</option>
-            <option value="EVENT">Event</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Visibility</label>
-          <label class="checkbox" for="is_public">
-            <input type="checkbox" id="is_public" name="is_public">
-            <span>Show in the public zone (zero login)</span>
-          </label>
-          <label class="checkbox" for="is_pinned">
-            <input type="checkbox" id="is_pinned" name="is_pinned">
-            <span>Pin to the top</span>
-          </label>
-        </div>
-      </div>
-      <div class="field">
-        <label for="body_markdown">Body (Markdown)</label>
-        <textarea id="body_markdown" name="body_markdown" required minlength="10" rows="10"
-                  placeholder="## Notice&#10;&#10;Body text..."></textarea>
-      </div>
-      <button class="btn btn--primary" type="submit">Publish</button>
-      <p class="rule-ref" style="margin-top:10px">
-        Written to the immutable audit log with rule_ref
-        HRRS_ACT_2012_SEC_10_2 | RULE_6_IDENTITY.
+      <h1 style="margin:0 0 6px 0">Publish &amp; Manage Notices</h1>
+      <p class="muted mb-0" style="max-width:760px">
+        Draft, preview and publish statutory notifications, civic updates and emergency alerts with full Markdown formatting and instant WhatsApp sharing.
       </p>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px">
+      <a class="btn btn--sm" href="/admin" title="Return to Society Admin Dashboard">&larr; Dashboard</a>
+      <a class="btn btn--sm" href="/notices" target="_blank" title="Open Public Transparency Zone in new tab">Public Notices &nearr;</a>
+      <a class="btn btn--sm btn--ghost" href="/admin/announcements/export/csv" title="Download Excel-compatible statutory CSV archive">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px; margin-right:4px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        Export CSV
+      </a>
+    </div>
+  </div>
+</div>
+
+<div class="grid grid--wide" x-data="announcementManager()">
+  {# Left Column: New Announcement Composer with Live Markdown Preview #}
+  <form method="post" action="/admin/announcements" class="panel" @submit="onFormSubmit">
+    <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center">
+      <h2 style="margin:0; font-size:16px">Draft Announcement</h2>
+      <div class="btn-group" style="margin:0; gap:2px">
+        <button type="button" class="btn btn--sm" :class="activeTab === 'edit' ? 'btn--primary' : 'btn--ghost'" @click="activeTab = 'edit'" style="padding:3px 10px; font-size:12px">Edit</button>
+        <button type="button" class="btn btn--sm" :class="activeTab === 'preview' ? 'btn--primary' : 'btn--ghost'" @click="updatePreview()" style="padding:3px 10px; font-size:12px">Live Preview</button>
+      </div>
+    </div>
+    
+    <div class="panel__body">
+      {# Tab 1: Edit Mode #}
+      <div x-show="activeTab === 'edit'">
+        <div class="field">
+          <label for="title" style="font-weight:600">Notice Title <span class="required">*</span></label>
+          <input type="text" id="title" name="title" x-model="title" list="notice_templates_list" required minlength="3" maxlength="160"
+                 placeholder="Select template or type custom title...">
+          <datalist id="notice_templates_list">
+            {% for nt in notice_templates %}
+            <option value="{{ nt }}"></option>
+            {% endfor %}
+          </datalist>
+          <div style="display:flex; justify-content:space-between; margin-top:4px; font-size:11px" class="muted">
+            <span>Select from recurring society templates or type custom</span>
+            <span :class="title.length > 140 ? 'text-danger' : ''"><span x-text="title.length"></span>/160 chars</span>
+          </div>
+        </div>
+
+        <div class="field-row" style="margin-top:12px">
+          <div class="field">
+            <label for="priority" style="font-weight:600">Notice Priority</label>
+            <select id="priority" name="priority" x-model="priority">
+              <option value="GENERAL">General Notice</option>
+              <option value="URGENT">Urgent Advisory</option>
+              <option value="SHUTDOWN">Utility / Road Shutdown</option>
+              <option value="AGM_NOTICE">AGM / Election Notice</option>
+              <option value="EVENT">Community Event</option>
+            </select>
+          </div>
+          
+          <div class="field">
+            <label style="font-weight:600">Audience &amp; Visibility</label>
+            <div style="background:var(--bg-subtle, rgba(0,0,0,0.02)); padding:8px 12px; border-radius:4px; border:1px solid var(--border, #ddd)">
+              <label class="checkbox" for="is_public" style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:6px">
+                <input type="checkbox" id="is_public" name="is_public" x-model="isPublic">
+                <span style="font-size:13px">Show in Public Transparency Zone (zero login)</span>
+              </label>
+              <label class="checkbox" for="is_pinned" style="display:flex; align-items:center; gap:8px; cursor:pointer; margin-bottom:0">
+                <input type="checkbox" id="is_pinned" name="is_pinned" x-model="isPinned">
+                <span style="font-size:13px">Pin to Top of Notices Board</span>
+              </label>
+            </div>
+            {# Dynamic live audience indicator pill #}
+            <div style="margin-top:6px; font-size:12px">
+              <span class="pill" :class="isPublic ? 'pill--ok' : ''" x-text="isPublic ? '[OK] Publicly readable by all residents &amp; visitors' : 'Restricted to logged-in members only'"></span>
+              <template x-if="isPinned"><span class="pill pill--due" style="margin-left:4px">[PINNED] Top priority banner</span></template>
+            </div>
+          </div>
+        </div>
+
+        {# Markdown Editor Toolbar #}
+        <div class="field" style="margin-top:14px">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px">
+            <label for="body_markdown" style="font-weight:600; margin-bottom:0">Notice Content (Markdown) <span class="required">*</span></label>
+            <div class="btn-group" style="gap:2px">
+              <button type="button" class="btn btn--sm btn--ghost" @click="insertFormatting('**', '**', 'bold text')" title="Bold" style="padding:2px 8px; font-weight:bold">B</button>
+              <button type="button" class="btn btn--sm btn--ghost" @click="insertFormatting('*', '*', 'italic text')" title="Italic" style="padding:2px 8px; font-style:italic">I</button>
+              <button type="button" class="btn btn--sm btn--ghost" @click="insertFormatting('### ', '', 'Heading 3')" title="Heading" style="padding:2px 8px; font-size:11px">H3</button>
+              <button type="button" class="btn btn--sm btn--ghost" @click="insertFormatting('\n* ', '', 'Bullet item')" title="Bullet List" style="padding:2px 8px; font-size:11px">&bull; List</button>
+              <button type="button" class="btn btn--sm btn--ghost" @click="insertFormatting('[', '](https://example.com)', 'Link description')" title="Hyperlink" style="padding:2px 8px; font-size:11px">&link;</button>
+            </div>
+          </div>
+          <textarea id="body_markdown" name="body_markdown" x-ref="bodyArea" x-model="body" required minlength="10" rows="12"
+                    placeholder="Enter official notice details here. Bullet points, bold text, and numbered steps are supported..."></textarea>
+        </div>
+      </div>
+
+      {# Tab 2: Live Rendered Preview #}
+      <div x-show="activeTab === 'preview'" style="min-height:360px; padding:14px; background:var(--bg-subtle, rgba(0,0,0,0.01)); border:1px solid var(--border, #ddd); border-radius:4px">
+        <div style="border-bottom:1px solid var(--border, #eee); padding-bottom:8px; margin-bottom:12px">
+          <div style="display:flex; gap:6px; align-items:center; margin-bottom:4px">
+            <span class="tag" x-text="priority"></span>
+            <span class="pill" :class="isPublic ? 'pill--ok' : ''" x-text="isPublic ? 'Public' : 'Members Only'"></span>
+            <template x-if="isPinned"><span class="pill pill--due">Pinned</span></template>
+          </div>
+          <h2 style="margin:4px 0" x-text="title || 'Notice Title Preview'"></h2>
+          <div class="rule-ref">Issued by Governing Body &middot; {{ society.name }}</div>
+        </div>
+        <div style="line-height:1.6; font-size:14px" x-html="renderedMarkdown"></div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; padding-top:12px; border-top:1px solid var(--border, #eee); flex-wrap:wrap; gap:10px">
+        <button class="btn btn--primary" type="submit" style="padding:8px 20px; font-weight:600">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px; margin-right:4px"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          Publish Notice
+        </button>
+        <span class="rule-ref" style="font-size:11px">
+          Tamper-evident audit seal: <code style="font-size:10px">HRRS_ACT_2012_SEC_10_2</code>
+        </span>
+      </div>
     </div>
   </form>
 
+  {# Right Column: Published Notices with Quick Search, Filter Pills & Safety Modal #}
   <section class="panel">
-    <div class="panel__head"><h2>Published ({{ rows | length }})</h2></div>
+    <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
+      <h2 style="margin:0; font-size:16px">
+        Published Records (<span x-text="filteredNotices.length"></span>/{{ rows | length }})
+      </h2>
+      <div style="display:flex; align-items:center; gap:6px">
+        <input type="text" x-model="searchQuery" placeholder="Filter by title/author..." 
+               style="padding:4px 8px; font-size:12px; width:180px; border-radius:4px; border:1px solid var(--border, #ccc)">
+      </div>
+    </div>
+    
+    {# Filter Pills Strip #}
+    <div style="padding:8px 12px; border-bottom:1px solid var(--border, #eee); background:var(--bg-subtle, rgba(0,0,0,0.01)); display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:11px">
+      <span class="muted" style="margin-right:2px">Priority:</span>
+      <button type="button" class="btn btn--sm" :class="priorityFilter === 'ALL' ? 'btn--primary' : 'btn--ghost'" @click="priorityFilter = 'ALL'" style="padding:2px 6px; font-size:11px">All</button>
+      <button type="button" class="btn btn--sm" :class="priorityFilter === 'GENERAL' ? 'btn--primary' : 'btn--ghost'" @click="priorityFilter = 'GENERAL'" style="padding:2px 6px; font-size:11px">General</button>
+      <button type="button" class="btn btn--sm" :class="priorityFilter === 'URGENT' ? 'btn--primary' : 'btn--ghost'" @click="priorityFilter = 'URGENT'" style="padding:2px 6px; font-size:11px">Urgent</button>
+      <button type="button" class="btn btn--sm" :class="priorityFilter === 'AGM_NOTICE' ? 'btn--primary' : 'btn--ghost'" @click="priorityFilter = 'AGM_NOTICE'" style="padding:2px 6px; font-size:11px">Election/AGM</button>
+      
+      <span class="muted" style="margin-left:8px; margin-right:2px">Visibility:</span>
+      <button type="button" class="btn btn--sm" :class="visFilter === 'ALL' ? 'btn--primary' : 'btn--ghost'" @click="visFilter = 'ALL'" style="padding:2px 6px; font-size:11px">All</button>
+      <button type="button" class="btn btn--sm" :class="visFilter === 'PUBLIC' ? 'btn--primary' : 'btn--ghost'" @click="visFilter = 'PUBLIC'" style="padding:2px 6px; font-size:11px">Public</button>
+      <button type="button" class="btn btn--sm" :class="visFilter === 'PINNED' ? 'btn--primary' : 'btn--ghost'" @click="visFilter = 'PINNED'" style="padding:2px 6px; font-size:11px">Pinned</button>
+    </div>
+
     <div class="panel__body" style="padding:0">
       {% if rows %}
       <div class="table-scroll">
         <table class="responsive">
-          <thead><tr><th>Title</th><th>Priority</th><th>Vis.</th><th>Date</th><th></th></tr></thead>
-          <tbody>
-            {% for n in rows %}
+          <thead>
             <tr>
-              <td data-label="Title">
-                <a href="/notices/{{ n.slug }}">{{ n.title }}</a>
-                <div class="rule-ref">by {{ n.publisher }}</div>
-              </td>
-              <td data-label="Priority">
-                <span class="tag {% if n.priority in ('URGENT','SHUTDOWN') %}tag--accent{% endif %}">
-                  {{ n.priority }}
-                </span>
-              </td>
-              <td data-label="Visibility" class="small">
-                {% if n.is_public %}<span class="pill pill--ok">[OK] Public</span>
-                {% else %}<span class="pill">Members</span>{% endif %}
-                {% if n.is_pinned %}<div class="rule-ref">Pinned</div>{% endif %}
-              </td>
-              <td data-label="Date" class="mono small">{{ n.published_at[:10] }}</td>
-              <td data-label="Action">
-                <div class="btn-group" style="gap:4px">
-                  <a class="btn btn--sm" href="/admin/announcements/{{ n.id }}/edit">Edit</a>
-                  <form method="post" action="/admin/announcements/{{ n.id }}/delete"
-                        onsubmit="return confirm('Withdraw this notice?');" style="display:inline">
-                    <button class="btn btn--sm btn--danger" type="submit">Withdraw</button>
-                  </form>
-                </div>
+              <th style="min-width:240px">Notice Title</th>
+              <th>Priority</th>
+              <th>Visibility</th>
+              <th style="white-space:nowrap">Date</th>
+              <th style="text-align:right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="n in filteredNotices" :key="n.id">
+              <tr>
+                <td data-label="Title">
+                  <a :href="'/notices/' + n.slug" style="font-weight:600; text-decoration:none" x-text="n.title"></a>
+                  <div class="rule-ref" style="margin-top:2px; font-size:11px">
+                    Published by <strong x-text="n.publisher || 'Governing Body'"></strong>
+                  </div>
+                </td>
+                <td data-label="Priority">
+                  <span class="tag" :class="n.priority === 'URGENT' || n.priority === 'SHUTDOWN' ? 'tag--accent' : ''" x-text="n.priority"></span>
+                </td>
+                <td data-label="Visibility" class="small">
+                  <template x-if="n.is_public">
+                    <span class="pill pill--ok">[OK] Public</span>
+                  </template>
+                  <template x-if="!n.is_public">
+                    <span class="pill">Members</span>
+                  </template>
+                  <template x-if="n.is_pinned">
+                    <span class="pill pill--due" style="display:inline-block; margin-top:2px">Pinned</span>
+                  </template>
+                </td>
+                <td data-label="Date" class="mono small" style="white-space:nowrap" x-text="n.published_at.substring(0, 10)"></td>
+                <td data-label="Actions" style="text-align:right">
+                  <div class="btn-group" style="justify-content:flex-end; gap:4px">
+                    <a class="btn btn--sm" :href="'/admin/announcements/' + n.id + '/edit'" style="padding:2px 8px; font-size:12px">Edit</a>
+                    <button type="button" class="btn btn--sm btn--danger" style="padding:2px 8px; font-size:12px"
+                            @click="confirmWithdraw(n)">Withdraw</button>
+                  </div>
+                </td>
+              </tr>
+            </template>
+            <tr x-show="filteredNotices.length === 0">
+              <td colspan="5" style="text-align:center; padding:24px" class="muted">
+                No published notices match the current search or filters.
               </td>
             </tr>
-            {% endfor %}
           </tbody>
         </table>
       </div>
       {% else %}
-      <p style="padding:14px" class="muted mb-0">Nothing published yet.</p>
+      <p style="padding:16px" class="muted mb-0">No announcements published yet.</p>
       {% endif %}
     </div>
   </section>
+
+  {# Lightweight Safety Modal for Notice Withdrawal #}
+  <div x-show="withdrawingNotice !== null" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; display:flex; align-items:center; justify-content:center; padding:16px"
+       @keydown.escape.window="withdrawingNotice = null">
+    <div class="panel" style="max-width:440px; width:100%; margin:0; box-shadow:0 10px 25px rgba(0,0,0,0.2)" @click.away="withdrawingNotice = null">
+      <div class="panel__head" style="background:#fee; border-bottom:1px solid #fcc">
+        <h3 style="margin:0; color:#900; font-size:16px">Confirm Notice Withdrawal</h3>
+      </div>
+      <div class="panel__body" style="padding:16px">
+        <p style="margin:0 0 12px 0; font-size:14px">
+          Are you sure you want to withdraw the following public announcement?
+        </p>
+        <div style="background:rgba(0,0,0,0.03); padding:10px 12px; border-radius:4px; border-left:3px solid #c00; margin-bottom:14px">
+          <strong x-text="withdrawingNotice?.title"></strong>
+          <div class="rule-ref" style="margin-top:4px">Dated: <span x-text="withdrawingNotice?.published_at?.substring(0,10)"></span></div>
+        </div>
+        <p class="small muted" style="margin-bottom:16px">
+          This notice will be removed from the public board and archived in the immutable audit log under HRRS Sec. 10(2).
+        </p>
+        <form :action="'/admin/announcements/' + withdrawingNotice?.id + '/delete'" method="post">
+          <div style="display:flex; justify-content:flex-end; gap:8px">
+            <button type="button" class="btn" @click="withdrawingNotice = null">Cancel</button>
+            <button type="submit" class="btn btn--danger">Confirm Withdrawal</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 </div>
+
+<script>
+function announcementManager() {
+  const rawRows = {{ rows | tojson | safe }};
+  return {
+    activeTab: 'edit',
+    title: '',
+    priority: 'GENERAL',
+    isPublic: true,
+    isPinned: false,
+    body: '',
+    renderedMarkdown: '',
+    searchQuery: '',
+    priorityFilter: 'ALL',
+    visFilter: 'ALL',
+    withdrawingNotice: null,
+    notices: rawRows,
+
+    get filteredNotices() {
+      return this.notices.filter(n => {
+        // Search query
+        if (this.searchQuery) {
+          const q = this.searchQuery.toLowerCase();
+          const matchTitle = (n.title || '').toLowerCase().includes(q);
+          const matchPub = (n.publisher || '').toLowerCase().includes(q);
+          if (!matchTitle && !matchPub) return false;
+        }
+        // Priority filter
+        if (this.priorityFilter !== 'ALL' && n.priority !== this.priorityFilter) {
+          return false;
+        }
+        // Visibility filter
+        if (this.visFilter === 'PUBLIC' && !n.is_public) return false;
+        if (this.visFilter === 'PINNED' && !n.is_pinned) return false;
+        return true;
+      });
+    },
+
+    insertFormatting(before, after, placeholder) {
+      const area = this.$refs.bodyArea;
+      if (!area) return;
+      const start = area.selectionStart;
+      const end = area.selectionEnd;
+      const val = area.value;
+      const selected = val.substring(start, end) || placeholder;
+      area.value = val.substring(0, start) + before + selected + after + val.substring(end);
+      this.body = area.value;
+      area.focus();
+      area.setSelectionRange(start + before.length, start + before.length + selected.length);
+    },
+
+    updatePreview() {
+      this.activeTab = 'preview';
+      // Simple client-side markdown formatting
+      let txt = this.body || '*No content entered yet.*';
+      // Escape basic HTML
+      txt = txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      // Headings
+      txt = txt.replace(/^### (.*$)/gim, '<h3 style="margin:12px 0 6px 0; font-size:15px">$1</h3>');
+      txt = txt.replace(/^## (.*$)/gim, '<h2 style="margin:14px 0 8px 0; font-size:17px">$1</h2>');
+      txt = txt.replace(/^# (.*$)/gim, '<h1 style="margin:16px 0 10px 0; font-size:19px">$1</h1>');
+      // Bold & Italic
+      txt = txt.replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>');
+      txt = txt.replace(/\*(.*?)\*/gim, '<em>$1</em>');
+      // Links
+      txt = txt.replace(/\[(.*?)\]\((.*?)\)/gim, '<a href="$2" target="_blank" style="text-decoration:underline">$1</a>');
+      // Unordered lists
+      txt = txt.replace(/^\* (.*$)/gim, '<li style="margin-left:18px">$1</li>');
+      // Line breaks
+      txt = txt.replace(/\n\n/gim, '<br><br>');
+      this.renderedMarkdown = txt;
+    },
+
+    confirmWithdraw(notice) {
+      this.withdrawingNotice = notice;
+    },
+
+    onFormSubmit(e) {
+      if (this.title.trim().length < 3) {
+        alert('Title must be at least 3 characters.');
+        e.preventDefault();
+      }
+    }
+  };
+}
+</script>
 {% endblock %}

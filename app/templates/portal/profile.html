@@ -18,7 +18,13 @@
         <dt>Father / spouse</dt><dd>{{ member.father_or_spouse_name or '-' }}</dd>
         <dt>Date of birth</dt><dd class="mono">{{ member.date_of_birth or '-' }}</dd>
         <dt>Member serial</dt><dd class="mono">{{ member.member_serial_no or '-' }}</dd>
-        <dt>Category</dt><dd>{{ (member.membership_category or 'NONE').title() }}</dd>
+        <dt>Category</dt>
+        <dd>
+          {{ (member.membership_category or 'NONE').title() }}
+          {% if member.membership_category in ('ASSOCIATE', 'TENURE') %}
+          <span class="tag tag--positive" style="margin-left:6px">Tenant / Occupant</span>
+          {% endif %}
+        </dd>
         <dt>Qualification</dt><dd>{{ member.qualification or 'Not specified' }}</dd>
         <dt>Occupation</dt><dd>{{ member.occupation or '-' }}</dd>
         <dt>Aadhaar UID</dt><dd class="mono">{{ member.aadhaar_number | mask_aadhaar }}</dd>
@@ -70,7 +76,13 @@
         <dl class="meta">
           <dt>Name</dt><dd><strong>{{ member.full_name }}</strong></dd>
           <dt>Serial</dt><dd class="mono">{{ member.member_serial_no or 'Pending' }}</dd>
-          <dt>Category</dt><dd>{{ (member.membership_category or 'NONE').title() }}</dd>
+          <dt>Category</dt>
+        <dd>
+          {{ (member.membership_category or 'NONE').title() }}
+          {% if member.membership_category in ('ASSOCIATE', 'TENURE') %}
+          <span class="tag tag--positive" style="margin-left:6px">Tenant / Occupant</span>
+          {% endif %}
+        </dd>
           {% if unit %}<dt>Address</dt><dd class="mono">{{ unit.canonical_code }}</dd>{% endif %}
           <dt>Issued</dt><dd class="mono">{{ member.admission_date or 'On admission' }}</dd>
           <dt>Validity</dt><dd>Renewal on annual general body confirmation</dd>
@@ -110,16 +122,27 @@
         </div>
         <div class="field">
           <label for="qualification">Educational / Professional Qualification (Optional)</label>
-          <input type="text" id="qualification" name="qualification"
-                 placeholder="e.g. Graduate / Post Graduate / CA / Doctor / Engineer"
+          <input type="text" id="qualification" name="qualification" list="qualifications_list"
+                 placeholder="Select or type qualification..."
                  value="{{ member.qualification or '' }}">
+          <datalist id="qualifications_list">
+            {% for q in qualifications %}
+            <option value="{{ q }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
       </div>
 
       <div class="field-row">
         <div class="field">
           <label for="occupation">Occupation</label>
-          <input type="text" id="occupation" name="occupation" value="{{ member.occupation or '' }}">
+          <input type="text" id="occupation" name="occupation" list="occupations_list"
+                 placeholder="Select or type occupation..." value="{{ member.occupation or '' }}">
+          <datalist id="occupations_list">
+            {% for occ in occupations %}
+            <option value="{{ occ }}"></option>
+            {% endfor %}
+          </datalist>
         </div>
         <div class="field">
           <label for="father_or_spouse_name">Father's / Spouse's Name</label>

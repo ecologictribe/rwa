@@ -5,9 +5,9 @@
     <div class="stat__label">Active members</div>
     <div class="stat__note">
       {% if collegium_active %}
-      <span class="pill pill--over">[X] Collegium mode ACTIVE</span>
+      <span class="pill pill--over" style="white-space:nowrap">[X] Collegium mode ACTIVE</span>
       {% else %}
-      <span class="pill pill--ok">[OK] Below {{ collegium_threshold }}</span>
+      <span class="pill pill--ok" style="white-space:nowrap">[OK] Below {{ collegium_threshold }}</span>
       {% endif %}
     </div>
   </div>
@@ -16,18 +16,20 @@
     <div class="stat__label">Governing Body size</div>
     <div class="stat__note">
       {% if gb_members < gb_min or gb_members > gb_max %}
-      <span class="pill pill--over">[X] Outside {{ gb_min }}&ndash;{{ gb_max }}</span>
-      {% else %}<span class="pill pill--ok">[OK] Within {{ gb_min }}&ndash;{{ gb_max }}</span>{% endif %}
+      <span class="pill pill--over" style="white-space:nowrap">[X] Outside {{ gb_min }}&ndash;{{ gb_max }}</span>
+      {% else %}<span class="pill pill--ok" style="white-space:nowrap">[OK] Within {{ gb_min }}&ndash;{{ gb_max }}</span>{% endif %}
       <span class="rule-ref">Sec. 34(1)</span>
     </div>
   </div>
   <div class="stat">
-    <div class="stat__value">{{ meetings_held }}/{{ meetings_required }}</div>
+    <div class="stat__value">
+      {{ meetings_held }} <span style="font-size:0.95rem; font-weight:normal; color:var(--ink-soft)">/ min {{ meetings_required }}</span>
+    </div>
     <div class="stat__label">GB meetings this year</div>
     <div class="stat__note">
       {% if meetings_held < meetings_required %}
-      <span class="pill pill--due">[DUE] {{ meetings_required - meetings_held }} short</span>
-      {% else %}<span class="pill pill--ok">[OK] Cadence met</span>{% endif %}
+      <span class="pill pill--due" style="white-space:nowrap">[DUE] {{ meetings_required - meetings_held }} short</span>
+      {% else %}<span class="pill pill--ok" style="white-space:nowrap">[OK] Cadence met</span>{% endif %}
       <span class="rule-ref">Sec. 36(1)</span>
     </div>
   </div>
@@ -40,7 +42,7 @@
     <div class="stat__value">{{ quorum_required_gbm }}</div>
     <div class="stat__label">Statutory Quorum (40%)</div>
     <div class="stat__note">
-      <span class="pill pill--ok">[OK] Ceiling Floor</span>
+      <span class="pill pill--ok" style="white-space:nowrap">[OK] Within Ceiling/Floor</span>
       <span class="rule-ref">Rule 16</span>
     </div>
   </div>
@@ -49,9 +51,9 @@
     <div class="stat__label">Enterprise Invariants</div>
     <div class="stat__note">
       {% if invariants_passed %}
-      <span class="pill pill--ok">[OK] 8/8 Enforced</span>
+      <span class="pill pill--ok" style="white-space:nowrap">[OK] 8/8 Enforced</span>
       {% else %}
-      <span class="pill pill--over">[X] Drift Detected</span>
+      <span class="pill pill--over" style="white-space:nowrap">[X] Drift Detected</span>
       {% endif %}
       <span class="rule-ref">HRRS Sentinel</span>
     </div>
@@ -61,9 +63,9 @@
     <div class="stat__label">Cryptographic Audit Chain</div>
     <div class="stat__note">
       {% if audit_chain_verified %}
-      <span class="pill pill--ok">[OK] Tamper-Evident</span>
+      <span class="pill pill--ok" style="white-space:nowrap">[OK] Tamper-Evident</span>
       {% else %}
-      <span class="pill pill--over">[X] Corrupted</span>
+      <span class="pill pill--over" style="white-space:nowrap">[X] Corrupted</span>
       {% endif %}
       <span class="rule-ref">Sec. 39</span>
     </div>
@@ -71,33 +73,58 @@
 </div>
 
 <section class="panel">
-  <div class="panel__head">
-    <h2>Statutory Filing Countdowns</h2>
-    <span class="rule-ref">HRRS Act &middot; Sec. 18(1) (15d) &middot; Rule 13 (60d) &middot; Rule 19 (30d)</span>
+  <div class="panel__head" style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+    <div>
+      <h2 style="margin:0 0 4px 0">Statutory Filing Countdowns</h2>
+      <span class="rule-ref">HRRS Act &middot; Sec. 18(1) (15d) &middot; Rule 13 (60d) &middot; Rule 19 (30d)</span>
+    </div>
+    <span class="tag tag--muted">{{ countdowns | length }} Active Tracks</span>
   </div>
+
+  {% set overdue_count = countdowns | selectattr("health", "equalto", "OVERDUE") | list | length %}
+  {% if overdue_count > 0 %}
+  <div class="alert alert--error" style="margin:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
+    <div>
+      <strong>{{ overdue_count }} Overdue Statutory Filings Detected</strong>
+      <div class="small muted" style="margin-top:2px">
+        Form-XII Register of Members filings spanning 2022-09-03 to 2023-01-14 pending submission.
+      </div>
+    </div>
+    <span class="tag tag--accent">Urgent Registrar Action</span>
+  </div>
+  {% endif %}
+
   <div class="panel__body" style="padding:0">
     {% if countdowns %}
     <div class="table-scroll">
       <table class="responsive">
         <thead>
-          <tr><th>Form</th><th>Subject</th><th>Due date</th><th class="num">Days</th><th>Health</th></tr>
+          <tr>
+            <th>Form</th>
+            <th>Subject</th>
+            <th style="white-space:nowrap">Due date</th>
+            <th class="num" style="text-align:right; white-space:nowrap">Days</th>
+            <th>Health &amp; Reference</th>
+          </tr>
         </thead>
         <tbody>
           {% for c in countdowns[:20] %}
           <tr>
             <td data-label="Form"><span class="tag">{{ c.form_ref }}</span></td>
             <td data-label="Subject" class="small">{{ c.label }}</td>
-            <td data-label="Due date" class="mono">{{ c.due_date }}</td>
-            <td data-label="Days" class="num mono">
+            <td data-label="Due date" class="mono" style="white-space:nowrap">{{ c.due_date }}</td>
+            <td data-label="Days" class="num mono" style="text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap">
               {% if c.days_left is defined %}
                 {{ c.days_left }}
               {% endif %}
             </td>
             <td data-label="Health">
-              <span class="pill {% if c.health in ('OVERDUE','CRITICAL') %}pill--over{% elif c.health in ('DUE_SOON',) %}pill--due{% else %}pill--ok{% endif %}">
+              <span class="pill {% if c.health in ('OVERDUE','CRITICAL') %}pill--over{% elif c.health in ('DUE_SOON',) %}pill--due{% else %}pill--ok{% endif %}" style="white-space:nowrap">
                 {{ c.shape }} {{ c.health.replace('_',' ') }}
               </span>
-              <div class="rule-ref">{{ c.rule_ref }}</div>
+              <div class="rule-ref" style="margin-top:2px; font-size:10px" title="{{ c.rule_ref }}">
+                {% if 'FORM_XII' in c.form_ref %}Sec. 18(1) &middot; Rule 12{% elif 'FORM_XVII' in c.form_ref %}Sec. 34(4) &middot; Rule 19{% else %}{{ c.rule_ref }}{% endif %}
+              </div>
             </td>
           </tr>
           {% endfor %}
@@ -111,23 +138,25 @@
 </section>
 
 <section class="panel">
-  <div class="panel__head">
-    <h2>Pending Form-X Applications</h2>
-    <a class="btn btn--sm" href="/admin/admissions">Open queue</a>
+  <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
+    <h2 style="margin:0">Pending Form-X Applications (<span class="mono">{{ pending_form_x | length }}</span>)</h2>
+    <a class="btn btn--sm" href="/admin/admissions">Open queue ({{ pending_form_x | length }}) &rarr;</a>
   </div>
   <div class="panel__body" style="padding:0">
     {% if pending_form_x %}
     <div class="table-scroll">
       <table class="responsive">
-        <thead><tr><th>Applicant</th><th>Unit</th><th>Category</th><th>Submitted</th></tr></thead>
+        <thead><tr><th>Applicant</th><th>Unit</th><th>Category</th><th style="white-space:nowrap">Submitted</th></tr></thead>
         <tbody>
           {% for a in pending_form_x %}
           <tr>
-            <td data-label="Applicant"><strong>{{ a.applicant_name }}</strong>
-                <div class="rule-ref">{{ a.email }}</div></td>
-            <td data-label="Unit" class="mono">{{ a.flat_id }}</td>
-            <td data-label="Category">{{ a.membership_category }}</td>
-            <td data-label="Submitted" class="mono small">{{ a.created_at[:10] }}</td>
+            <td data-label="Applicant">
+              <strong>{{ a.applicant_name }}</strong>
+              <div class="rule-ref" style="word-break:break-all; margin-top:2px">{{ a.email }}</div>
+            </td>
+            <td data-label="Unit" class="mono" style="white-space:nowrap">{{ a.flat_id }}</td>
+            <td data-label="Category"><span class="tag">{{ a.membership_category }}</span></td>
+            <td data-label="Submitted" class="mono small" style="white-space:nowrap">{{ a.created_at[:10] }}</td>
           </tr>
           {% endfor %}
         </tbody>

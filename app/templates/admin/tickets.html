@@ -2,11 +2,23 @@
 {% block title %}Helpdesk Queue -- {{ society.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <span class="tag">Helpdesk &amp; Complaint Queue</span>
-  <span class="tag tag--muted">Zero billing</span>
-  <h1>Ticket Administration</h1>
-  <p>Advance tickets through the lifecycle. Resident PII appears only inside this
-     authenticated zone and never on the public dashboard (spec 4.2).</p>
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+    <div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px">
+        <span class="tag">Helpdesk &amp; Complaint Queue</span>
+        <span class="tag tag--muted">Zero billing</span>
+      </div>
+      <h1 style="margin:0 0 4px 0">Ticket Administration</h1>
+      <p class="muted mb-0">
+        Advance tickets through the lifecycle. Full complaint dossiers, resident and unit cross-links, and work logs.
+      </p>
+    </div>
+    <div class="btn-group">
+      <a class="btn btn--sm" href="/admin">&larr; Dashboard</a>
+      <a class="btn btn--sm" href="/admin?tab=3">SLA Telemetry</a>
+      <a class="btn btn--sm" href="/admin/exports/tickets/csv">Export CSV</a>
+    </div>
+  </div>
 </div>
 
 <nav class="tabs" aria-label="Filter by status">
@@ -16,10 +28,23 @@
   {% endfor %}
 </nav>
 
-<div class="tab-panel">
-  <div class="btn-group" style="margin-bottom:16px">
-    <a class="btn" href="/admin">Back to dashboard</a>
-    <a class="btn" href="/admin?tab=3">SLA telemetry</a>
+<div class="tab-panel" style="padding:0">
+  <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 16px; border-bottom:1px solid var(--border)">
+    <div>
+      <h2 style="margin:0; font-size:16px">
+        Tickets ({{ pagination.total_count }} total)
+      </h2>
+      <span class="rule-ref">Page {{ pagination.page }} of {{ pagination.total_pages }} &middot; Sorted by priority</span>
+    </div>
+    <div class="pagination__controls">
+      {% if pagination.has_prev %}
+      <a class="btn btn--sm" href="/admin/tickets?page={{ pagination.prev_page }}&status={{ active_status }}">&larr; Prev</a>
+      {% endif %}
+      <span class="mono small">{{ pagination.page }} / {{ pagination.total_pages }}</span>
+      {% if pagination.has_next %}
+      <a class="btn btn--sm" href="/admin/tickets?page={{ pagination.next_page }}&status={{ active_status }}">Next &rarr;</a>
+      {% endif %}
+    </div>
   </div>
 
   {% if rows %}
@@ -27,19 +52,31 @@
     <table class="responsive">
       <thead>
         <tr>
-          <th>#</th><th>Subject</th><th>Category</th><th>Unit</th><th>Raised by</th>
-          <th>Status</th><th>Priority</th><th>Action</th>
+          <th>#</th>
+          <th>Subject &amp; Details</th>
+          <th>Category</th>
+          <th>Unit</th>
+          <th>Raised by</th>
+          <th>Status</th>
+          <th>Priority</th>
+          <th style="text-align:right">Action</th>
         </tr>
       </thead>
       <tbody>
         {% for t in rows %}
         <tr>
-          <td data-label="Ticket" class="mono">{{ t.ticket_number }}</td>
+          <td data-label="Ticket" class="mono small" style="white-space:nowrap">
+            <a href="/admin/tickets/{{ t.id }}" style="font-weight:700; text-decoration:underline" title="View Ticket Dossier">
+              {{ t.ticket_number }} &nearr;
+            </a>
+          </td>
           <td data-label="Subject">
-            <strong>{{ t.subject }}</strong>
+            <a href="/admin/tickets/{{ t.id }}" style="font-weight:600; text-decoration:none; color:var(--ink)">
+              {{ t.subject }}
+            </a>
             <div class="rule-ref">{{ t.description[:90] }}{% if t.description|length > 90 %}&hellip;{% endif %}</div>
             {% if t.work_log %}
-            <details>
+            <details style="margin-top:4px">
               <summary class="rule-ref" style="cursor:pointer">{{ t.work_log | length }} work log entries</summary>
               <ol class="small" style="padding-left:18px; margin:6px 0 0">
                 {% for e in t.work_log %}
@@ -49,33 +86,78 @@
             </details>
             {% endif %}
           </td>
-          <td data-label="Category" class="small">{{ t.category }}
+          <td data-label="Category" class="small">
+            {{ t.category }}
             <div class="rule-ref">{{ t.location_scope.replace('_',' ') }}</div>
           </td>
-          <td data-label="Unit" class="mono small">{{ t.canonical_code or 'Common' }}</td>
-          <td data-label="Raised by" class="small">{{ t.raiser }}
-            {% if t.assignee %}<div class="rule-ref">-> {{ t.assignee }}</div>{% endif %}
+          <td data-label="Unit" class="mono small" style="white-space:nowrap">
+            {% if t.unit_id %}
+            <a href="/admin/units/{{ t.unit_id }}" style="text-decoration:underline" title="View Physical Unit Dossier">
+              {{ t.canonical_code or 'Unit' }} &nearr;
+            </a>
+            {% else %}
+            <span class="muted">Common</span>
+            {% endif %}
+          </td>
+          <td data-label="Raised by" class="small">
+            {% if t.raised_by %}
+            <a href="/admin/directory/{{ t.raised_by }}" style="text-decoration:underline" title="View Member Master Dossier">
+              {{ t.raiser }} &nearr;
+            </a>
+            {% else %}
+            {{ t.raiser }}
+            {% endif %}
+            {% if t.assignee %}<div class="rule-ref">&rarr; Assigned: {{ t.assignee }}</div>{% endif %}
           </td>
           <td data-label="Status">
-            <span class="pill {% if t.status in ('OPEN','REOPENED') %}pill--open{% elif t.status == 'RESOLVED' %}pill--ok{% else %}pill--due{% endif %}">
+            <span class="pill {% if t.status in ('OPEN','REOPENED') %}pill--open{% elif t.status == 'RESOLVED' %}pill--ok{% else %}pill--due{% endif %}" style="white-space:nowrap">
               {{ t.status }}
             </span>
           </td>
-          <td data-label="Priority" class="small">{{ t.priority }}</td>
-          <td data-label="Action">
-            {% if t.status != 'RESOLVED' %}
-            <form method="post" action="/admin/tickets/{{ t.id }}/advance" style="display:inline">
-              <button class="btn btn--sm" type="submit">Advance</button>
-            </form>
-            {% else %}<span class="rule-ref">Closed</span>{% endif %}
+          <td data-label="Priority" class="small">
+            <span class="tag {% if t.priority == 'URGENT' or t.priority == 'HIGH' %}tag--accent{% endif %}">{{ t.priority }}</span>
+          </td>
+          <td data-label="Action" style="text-align:right">
+            <div class="btn-group" style="justify-content:flex-end; gap:4px">
+              <a class="btn btn--sm" href="/admin/tickets/{{ t.id }}" title="Inspect deep ticket dossier">View</a>
+              {% if t.status != 'RESOLVED' %}
+              <form method="post" action="/admin/tickets/{{ t.id }}/advance" style="display:inline">
+                <button class="btn btn--sm btn--primary" type="submit">Advance</button>
+              </form>
+              {% else %}
+              <span class="rule-ref" style="line-height:28px">Closed</span>
+              {% endif %}
+            </div>
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+
+  {# Bottom Pagination Footer #}
+  <div class="pagination">
+    <div class="pagination__info">
+      Showing tickets {{ ((pagination.page - 1) * pagination.page_size) + 1 }} to {{ ((pagination.page - 1) * pagination.page_size) + (rows | length) }} of {{ pagination.total_count }} total
+    </div>
+    <div class="pagination__controls">
+      {% if pagination.has_prev %}
+      <a class="btn btn--sm" href="/admin/tickets?page={{ pagination.prev_page }}&status={{ active_status }}">&larr; Previous</a>
+      {% endif %}
+      {% for p_num in range(1, pagination.total_pages + 1) %}
+        {% if p_num == pagination.page %}
+        <span class="btn btn--sm btn--primary" style="cursor:default">{{ p_num }}</span>
+        {% else %}
+        <a class="btn btn--sm" href="/admin/tickets?page={{ p_num }}&status={{ active_status }}">{{ p_num }}</a>
+        {% endif %}
+      {% endfor %}
+      {% if pagination.has_next %}
+      <a class="btn btn--sm" href="/admin/tickets?page={{ pagination.next_page }}&status={{ active_status }}">Next &rarr;</a>
+      {% endif %}
+    </div>
+  </div>
   {% else %}
-  <p class="muted mb-0">No tickets match this filter.</p>
+  <p class="muted mb-0" style="padding:16px">No tickets match this filter.</p>
   {% endif %}
 </div>
 {% endblock %}

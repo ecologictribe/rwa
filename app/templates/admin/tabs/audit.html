@@ -1,52 +1,85 @@
 {# Tab 6 -- Immutable Audit Log & System Health (spec 5.2) #}
 <div class="stat-strip" style="margin-bottom:18px">
   <div class="stat">
-    <div class="stat__value">{{ rows | length }}</div>
-    <div class="stat__label">Recent audit events</div>
-    <div class="stat__note">Showing last 100, append-only</div>
+    <div class="stat__value">{{ pagination.total_count }}</div>
+    <div class="stat__label">Total Audit Leaves</div>
+    <div class="stat__note">
+      {% if chain_verified %}
+      <span class="pill pill--ok">[OK] Merkle Chain Verified</span>
+      {% else %}
+      <span class="pill pill--over">[X] Chain Drift</span>
+      {% endif %}
+    </div>
   </div>
   <div class="stat">
     <div class="stat__value">{{ '%.1f' % (storage_bytes / 1024) }} KB</div>
-    <div class="stat__label">Database size</div>
-    <div class="stat__note">SQLite file on this host</div>
+    <div class="stat__label">Database Size</div>
+    <div class="stat__note">SQLite WAL Mode &middot; Tamper-Evident</div>
   </div>
   <div class="stat">
-    <div class="stat__value">OK</div>
-    <div class="stat__label">Backup status</div>
-    <div class="stat__note">WAL mode enabled, daily snapshot</div>
+    <div class="stat__value">Page {{ pagination.page }} / {{ pagination.total_pages }}</div>
+    <div class="stat__label">Current Slice</div>
+    <div class="stat__note">Showing {{ rows | length }} events per page</div>
   </div>
   <div class="stat">
-    <div class="stat__value">0</div>
-    <div class="stat__label">Field-level edits deleted</div>
-    <div class="stat__note">Log rows are never updated or removed</div>
+    <div class="stat__value">Sec. 39</div>
+    <div class="stat__label">Statutory Seal</div>
+    <div class="stat__note">Append-only cryptographic hash chain</div>
   </div>
 </div>
 
 <section class="panel">
-  <div class="panel__head">
-    <h2>Immutable Statutory Audit Trail</h2>
-    <span class="rule-ref">Haryana Act No. 1 of 2012 &middot; actor &middot; rule_ref &middot; diff_payload</span>
+  <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
+    <div>
+      <h2 style="margin:0 0 4px 0">Immutable Statutory Audit Trail</h2>
+      <span class="rule-ref">HRRS Act Sec. 39 &middot; rule_ref validation &middot; SHA-256 Merkle Leaf Verification Active</span>
+    </div>
+    <div class="pagination__controls">
+      {% if pagination.has_prev %}
+      <button type="button" class="btn btn--sm" hx-get="/admin/tabs/6?audit_page={{ pagination.prev_page }}" hx-target="#admin-tab">&larr; Newer</button>
+      {% endif %}
+      <span class="mono small">{{ pagination.page }} of {{ pagination.total_pages }}</span>
+      {% if pagination.has_next %}
+      <button type="button" class="btn btn--sm" hx-get="/admin/tabs/6?audit_page={{ pagination.next_page }}" hx-target="#admin-tab">Older &rarr;</button>
+      {% endif %}
+    </div>
   </div>
   <div class="panel__body" style="padding:0">
     <div class="table-scroll">
       <table class="responsive">
         <thead>
           <tr>
-            <th>Timestamp</th><th>Actor</th><th>Action</th>
-            <th>Entity</th><th>rule_ref</th><th>Diff</th>
+            <th style="white-space:nowrap">Timestamp</th>
+            <th>Actor</th>
+            <th>Action</th>
+            <th>Entity &amp; Cross-Link</th>
+            <th>Statutory Citation</th>
+            <th>Diff Payload</th>
           </tr>
         </thead>
         <tbody>
           {% for r in rows %}
           <tr>
-            <td data-label="Timestamp" class="mono small">{{ r.created_at[:19].replace('T',' ') }}</td>
+            <td data-label="Timestamp" class="mono small" style="white-space:nowrap">{{ r.created_at[:19].replace('T',' ') }}</td>
             <td data-label="Actor" class="small">{{ r.actor or 'system' }}</td>
             <td data-label="Action"><span class="tag">{{ r.action }}</span></td>
             <td data-label="Entity" class="small">
-              {{ r.entity_type }}
-              <div class="rule-ref">{{ (r.entity_id or '-')[:8] }}</div>
+              <span class="tag tag--muted">{{ r.entity_type }}</span>
+              <div class="rule-ref" style="margin-top:2px">
+                {% if r.entity_type == 'user' and r.entity_id %}
+                <a href="/admin/directory/{{ r.entity_id }}" style="text-decoration:underline" title="View Member Dossier">#{{ r.entity_id[:8] }} &nearr;</a>
+                {% elif r.entity_type == 'ticket' and r.entity_id %}
+                <a href="/admin/tickets/{{ r.entity_id }}" style="text-decoration:underline" title="View Ticket Dossier">#{{ r.entity_id[:8] }} &nearr;</a>
+                {% elif r.entity_type == 'document' and r.entity_id %}
+                <a href="/admin/vault/{{ r.entity_id }}" style="text-decoration:underline" title="View Vault Document Dossier">#{{ r.entity_id[:8] }} &nearr;</a>
+                {% elif r.entity_type == 'announcement' and r.entity_id %}
+                <a href="/admin/announcements/{{ r.entity_id }}/edit" style="text-decoration:underline" title="View Notice">#{{ r.entity_id[:8] }} &nearr;</a>
+                {% else %}
+                <span class="mono">{{ (r.entity_id or '-')[:8] }}</span>
+                {% endif %}
+              </div>
             </td>
-            <td data-label="rule_ref" class="mono" style="font-size:0.7rem">{{ r.rule_ref }}</td>
+            <td data-label="Statutory Citation" class="mono small" style="font-size:0.7rem">{{ r.rule_ref }}</td>
             <td data-label="Diff" class="small">
               <details>
                 <summary class="mono" style="cursor:pointer">{{ r.diff_payload[:40] }}{% if r.diff_payload | length > 40 %}&hellip;{% endif %}</summary>
@@ -58,10 +91,25 @@
         </tbody>
       </table>
     </div>
+
+    {# Bottom Pagination #}
+    <div class="pagination">
+      <div class="pagination__info">
+        Showing events {{ ((pagination.page - 1) * pagination.page_size) + 1 }} to {{ ((pagination.page - 1) * pagination.page_size) + (rows | length) }} of {{ pagination.total_count }} total entries
+      </div>
+      <div class="pagination__controls">
+        {% if pagination.has_prev %}
+        <button type="button" class="btn btn--sm" hx-get="/admin/tabs/6?audit_page={{ pagination.prev_page }}" hx-target="#admin-tab">&larr; Newer Events</button>
+        {% endif %}
+        <span class="mono small">Page {{ pagination.page }} / {{ pagination.total_pages }}</span>
+        {% if pagination.has_next %}
+        <button type="button" class="btn btn--sm" hx-get="/admin/tabs/6?audit_page={{ pagination.next_page }}" hx-target="#admin-tab">Older Events &rarr;</button>
+        {% endif %}
+      </div>
+    </div>
   </div>
 </section>
 
 <p class="rule-ref">
-  Every row carries the statutory rule_ref it was written under, so a field-level
-  change can be traced back to the Haryana Act / Rules clause that authorised it.
+  Every cryptographic row carries SHA-256 forward-chaining hashes. Field-level changes are immutably tied to the authorizing Haryana Registration and Regulation of Societies Act, 2012 clause.
 </p>

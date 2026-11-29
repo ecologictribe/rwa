@@ -108,15 +108,25 @@
       <form method="post" action="/admin/admissions/{{ a.id }}/reject"
             style="display:inline">
         <label class="visually-hidden" for="reason-{{ a.id }}">Rejection reason</label>
-        <input type="text" id="reason-{{ a.id }}" name="reason"
-               placeholder="Rejection reason" style="width:auto; min-height:48px; display:inline-block">
-        <button class="btn" type="submit">Reject</button>
+        <input type="text" id="reason-{{ a.id }}" name="reason" list="rejection_reasons_list"
+               placeholder="Select or type rejection reason..." style="width:260px; min-height:48px; display:inline-block">
+        <datalist id="rejection_reasons_list">
+          {% for rr in rejection_reasons %}
+          <option value="{{ rr }}"></option>
+          {% endfor %}
+        </datalist>
+        <button class="btn btn--danger" type="submit">Reject</button>
       </form>
       {% else %}
       <p class="rule-ref mb-0">
         Reviewed {{ a.reviewed_at[:10] if a.reviewed_at else '-' }}.
         {% if a.status == 'APPROVED' %}
         Register entry due within 15 days (Sec. 18(1)).
+        {% if a.user_id %}
+        <span style="display:inline-block; margin-left:8px">
+          <a class="pill pill--ok" href="/admin/directory/{{ a.user_id }}">&rarr; View Member Master Dossier</a>
+        </span>
+        {% endif %}
         {% endif %}
       </p>
       {% endif %}

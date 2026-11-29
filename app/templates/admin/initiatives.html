@@ -26,13 +26,31 @@
       <div class="field-row">
         <div class="field">
           <label for="category">Category</label>
-          <input type="text" id="category" name="category" required minlength="3"
-                 placeholder="Sustainability, Utilities, Amenities...">
+          <input type="text" id="category" name="category" list="initiative_categories_list" required minlength="3"
+                 placeholder="Select or type category...">
+          <datalist id="initiative_categories_list">
+            <option value="Infrastructure &amp; Civil Works"></option>
+            <option value="Electrical &amp; Solar Power"></option>
+            <option value="Water Supply, STP &amp; Rainwater"></option>
+            <option value="Security &amp; Surveillance"></option>
+            <option value="Fire Safety &amp; Disaster Prep"></option>
+            <option value="Horticulture, Parks &amp; Greenery"></option>
+            <option value="Legal, Bye-laws &amp; Statutory"></option>
+            <option value="Amenities, Sports &amp; Community"></option>
+          </datalist>
         </div>
         <div class="field">
           <label for="resolution_reference">Authorizing resolution</label>
-          <input type="text" id="resolution_reference" name="resolution_reference"
-                 placeholder="GB-RES-2026-04">
+          <input type="text" id="resolution_reference" name="resolution_reference" list="resolutions_list"
+                 placeholder="Select confirmed MoM or type reference...">
+          <datalist id="resolutions_list">
+            {% for doc in vault_docs %}
+            <option value="{{ doc.title }} ({{ doc.meeting_date }})"></option>
+            {% endfor %}
+            <option value="GBM-RES-2026-01"></option>
+            <option value="GBM-RES-2026-02"></option>
+            <option value="EGM-RES-2025-04"></option>
+          </datalist>
           <p class="field__hint">Links to the confirmed Minutes of Meeting (Sec. 37).</p>
         </div>
       </div>

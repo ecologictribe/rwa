@@ -7,6 +7,7 @@ documents and their own tickets. No accounting or payment surfaces exist.
 from __future__ import annotations
 
 from datetime import date
+import hashlib
 from pathlib import Path
 import shutil
 
@@ -397,3 +398,177 @@ def download_my_photo(principal: Principal = require_capability("view_own_unit")
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="File not found on server.")
     return FileResponse(path)
+
+
+# ---------------------------------------------------------------------------
+# Member Payment Receipts & Deposit Slips Vault (Rule 11(1))
+# ---------------------------------------------------------------------------
+
+@router.get("/receipts", response_class=HTMLResponse)
+def portal_receipts(request: Request, principal: Principal = require_capability("view_own_unit")):
+    receipts = db.query_all(
+        """SELECT r.*, u.canonical_code
+           FROM member_receipts r
+           LEFT JOIN units u ON u.id = r.unit_id
+           WHERE r.user_id = ?
+           ORDER BY r.receipt_date DESC, r.created_at DESC""",
+        (principal.id,),
+    )
+    user_unit = None
+    if principal.unit_id:
+        user_unit = db.query_one("SELECT * FROM units WHERE id = ?", (principal.unit_id,))
+
+    return render(
+        request,
+        "portal/receipts.html",
+        {
+            "receipts": receipts,
+            "unit": user_unit,
+            "today": date.today().isoformat(),
+        },
+    )
+
+
+@router.post("/receipts/upload")
+async def portal_receipt_upload(
+    request: Request,
+    title: str = Form(...),
+    receipt_category: str = Form("MAINTENANCE"),
+    receipt_date: str = Form(...),
+    amount: float = Form(None),
+    payment_ref: str = Form(""),
+    notes: str = Form(""),
+    receipt_file: UploadFile = File(...),
+    principal: Principal = require_capability("view_own_unit"),
+):
+    if not title.strip():
+        flash(request, "Receipt title is required.", kind="error")
+        return RedirectResponse(url="/portal/receipts", status_code=303)
+
+    if not receipt_file or not receipt_file.filename:
+        flash(request, "Please attach a scanned photo or PDF of your receipt.", kind="error")
+        return RedirectResponse(url="/portal/receipts", status_code=303)
+
+    ext = Path(receipt_file.filename).suffix.lower()
+    allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
+    if ext not in allowed_exts:
+        flash(request, "Supported file formats are JPG, PNG, WebP, or PDF.", kind="error")
+        return RedirectResponse(url="/portal/receipts", status_code=303)
+
+    # Read content, enforce cap, and calculate sha256
+    file_bytes = await receipt_file.read()
+    if len(file_bytes) > config.MAX_UPLOAD_BYTES:
+        flash(request, "File exceeds maximum size limit (15 MB).", kind="error")
+        return RedirectResponse(url="/portal/receipts", status_code=303)
+
+    sha256 = hashlib.sha256(file_bytes).hexdigest()
+    receipt_id = db.new_id()
+    dest_filename = f"receipt_{receipt_id}{ext}"
+    dest_path = config.UPLOAD_DIR / dest_filename
+
+    with open(dest_path, "wb") as f:
+        f.write(file_bytes)
+
+    mime = receipt_file.content_type or ("application/pdf" if ext == ".pdf" else "image/jpeg")
+
+    db.execute(
+        """INSERT INTO member_receipts
+           (id, society_id, user_id, unit_id, title, receipt_category, receipt_date,
+            amount, payment_ref, storage_path, original_filename, mime_type,
+            sha256_checksum, notes, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            receipt_id,
+            principal.society_id,
+            principal.id,
+            principal.unit_id,
+            title.strip(),
+            receipt_category,
+            receipt_date,
+            amount,
+            payment_ref.strip() or None,
+            dest_filename,
+            Path(receipt_file.filename).name,
+            mime,
+            sha256,
+            notes.strip() or None,
+            db.utcnow(),
+        ),
+    )
+
+    audit.log(
+        action="MEMBER_RECEIPT_UPLOAD",
+        rule_ref="HRRS_ACT_2012_RULE_11_1 | MEMBER_RECEIPT_VAULT",
+        entity_type="member_receipt",
+        entity_id=receipt_id,
+        diff={"title": {"old_value": None, "new_value": title.strip()},
+              "sha256": {"old_value": None, "new_value": sha256}},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(request, "Receipt image saved successfully. Remember to retain your original physical copy!")
+    return RedirectResponse(url="/portal/receipts", status_code=303)
+
+
+@router.get("/receipts/{receipt_id}/download")
+def portal_receipt_download(
+    receipt_id: str,
+    principal: Principal = require_capability("view_own_unit"),
+):
+    receipt = db.query_one("SELECT * FROM member_receipts WHERE id = ?", (receipt_id,))
+    if not receipt:
+        raise HTTPException(status_code=404, detail="Receipt record not found.")
+
+    # Ownership check: user can only download their own receipt, unless admin
+    if receipt["user_id"] != principal.id and not principal.can("view_dashboard"):
+        raise HTTPException(status_code=403, detail="Unauthorized access to this receipt.")
+
+    path = get_safe_upload_path(receipt["storage_path"])
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Receipt file not found on disk.")
+
+    return FileResponse(
+        path,
+        media_type=receipt["mime_type"],
+        filename=f"receipt_{receipt['receipt_date']}_{receipt['original_filename']}",
+    )
+
+
+@router.post("/receipts/{receipt_id}/delete")
+def portal_receipt_delete(
+    request: Request,
+    receipt_id: str,
+    principal: Principal = require_capability("view_own_unit"),
+):
+    receipt = db.query_one("SELECT * FROM member_receipts WHERE id = ?", (receipt_id,))
+    if not receipt:
+        flash(request, "Receipt not found.", kind="error")
+        return RedirectResponse(url="/portal/receipts", status_code=303)
+
+    if receipt["user_id"] != principal.id and not principal.can("view_dashboard"):
+        flash(request, "Unauthorized to delete this receipt.", kind="error")
+        return RedirectResponse(url="/portal/receipts", status_code=303)
+
+    db.execute("DELETE FROM member_receipts WHERE id = ?", (receipt_id,))
+    path = get_safe_upload_path(receipt["storage_path"])
+    if path and path.is_file():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+    audit.log(
+        action="MEMBER_RECEIPT_DELETE",
+        rule_ref="HRRS_ACT_2012_RULE_11_1 | MEMBER_RECEIPT_VAULT",
+        entity_type="member_receipt",
+        entity_id=receipt_id,
+        diff={"title": {"old_value": receipt["title"], "new_value": None}},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=request.client.host if request.client else None,
+    )
+
+    flash(request, "Receipt record removed.")
+    return RedirectResponse(url="/portal/receipts", status_code=303)

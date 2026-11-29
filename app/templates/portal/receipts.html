@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}My Payment Receipts -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <span class="tag">Member Financial Convenience</span>
+  <span class="tag tag--accent">Digital Receipt Vault</span>
+  <span class="tag tag--muted">Rule 11(1) Reference</span>
+  <h1>My Payment Receipts &amp; Bank Counterfoils</h1>
+  <p>
+    Secure digital repository to archive photos and scanned PDFs of your maintenance dues receipts,
+    annual parking charges, and bank deposit counterfoils.
+  </p>
+</div>
+
+{# ---- PROMINENT STATUTORY WARNING MANDATE ---- #}
+<div class="alert alert--error" role="alert" style="border-left: 4px solid var(--accent); margin-bottom: 24px">
+  <p class="alert__title" style="font-weight:700; font-size:1.05rem">
+    ⚠️ Mandatory Statutory Advisory: Retain Original Physical Receipts
+  </p>
+  <p class="mb-0" style="line-height:1.5">
+    This digital vault serves strictly as a <strong>personal convenience and archival reference</strong>.
+    In accordance with the <strong>Haryana Registration and Regulation of Societies Rules, 2012 (Rule 11(1))</strong>
+    and standard statutory accounting procedures, <strong>every member MUST retain all original physical receipts,
+    stamped vouchers, and bank deposit counterfoils in their physical possession</strong>.
+    Digital uploads on this portal do not replace original physical vouchers during statutory financial audits
+    or Registrar dispute proceedings.
+  </p>
+</div>
+
+<div class="btn-group" style="margin-bottom:20px">
+  <a class="btn" href="/portal">&larr; Back to Member Portal</a>
+  <a class="btn btn--primary" href="#upload-receipt">+ Upload New Receipt</a>
+  <a class="btn btn--ghost" href="/portal/profile">My Profile &amp; Particulars</a>
+</div>
+
+<div class="grid grid--wide" style="gap:24px">
+  {# Left Column: Existing Receipts Ledger #}
+  <div>
+    <section class="panel" style="margin:0">
+      <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center">
+        <h2>Saved Receipts ({{ receipts | length }})</h2>
+        <span class="rule-ref">Unit: {{ unit.canonical_code if unit else 'General' }}</span>
+      </div>
+      <div class="panel__body" style="padding:0">
+        {% if receipts %}
+        <div class="table-scroll">
+          <table class="responsive">
+            <thead>
+              <tr>
+                <th>Receipt Details</th>
+                <th>Category</th>
+                <th>Date</th>
+                <th>Amount (₹)</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in receipts %}
+              <tr>
+                <td data-label="Receipt Details">
+                  <strong>{{ r.title }}</strong>
+                  {% if r.payment_ref %}
+                  <div class="small mono muted">Ref: {{ r.payment_ref }}</div>
+                  {% endif %}
+                  {% if r.notes %}
+                  <div class="small muted">{{ r.notes }}</div>
+                  {% endif %}
+                </td>
+                <td data-label="Category">
+                  <span class="tag">{{ receipt_categories.get(r.receipt_category, r.receipt_category) }}</span>
+                </td>
+                <td data-label="Date" class="mono small">{{ r.receipt_date }}</td>
+                <td data-label="Amount" class="mono font-bold">
+                  {% if r.amount %}₹{{ "%.2f" | format(r.amount) }}{% else %}--{% endif %}
+                </td>
+                <td data-label="Actions" style="white-space:nowrap">
+                  <a class="btn btn--sm" href="/portal/receipts/{{ r.id }}/download" target="_blank" title="View or download receipt image">
+                    View / Download &nearr;
+                  </a>
+                  <form method="post" action="/portal/receipts/{{ r.id }}/delete" style="display:inline"
+                        onsubmit="return confirm('Delete this saved receipt record?');">
+                    <button class="btn btn--sm btn--ghost" type="submit" style="color:var(--accent)" title="Remove record">✕</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div style="padding:24px; text-align:center" class="muted">
+          <p class="mb-0">You have not uploaded any payment receipts yet.</p>
+          <p class="small" style="margin-top:6px">Use the upload form to save photos of your maintenance counterfoils and parking fees.</p>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  {# Right Column: Upload New Receipt Form #}
+  <div>
+    <section class="panel" id="upload-receipt" style="margin:0">
+      <div class="panel__head">
+        <h2>Upload Receipt / Deposit Slip</h2>
+        <span class="rule-ref">Max 15 MB &middot; JPG / PNG / PDF</span>
+      </div>
+      <div class="panel__body">
+        <form method="post" action="/portal/receipts/upload" enctype="multipart/form-data">
+          <div class="field">
+            <label for="title">Receipt Title / Description *</label>
+            <input type="text" id="title" name="title" list="receipt_titles_list" required
+                   placeholder="Select dues description or type custom...">
+            <datalist id="receipt_titles_list">
+              {% for t in receipt_titles %}
+              <option value="{{ t }}"></option>
+              {% endfor %}
+            </datalist>
+            <p class="field__hint">Brief description of what this payment was for.</p>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="receipt_category">Payment Category *</label>
+              <select id="receipt_category" name="receipt_category" required>
+                {% for code, label in receipt_categories.items() %}
+                <option value="{{ code }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="receipt_date">Receipt / Payment Date *</label>
+              <input type="date" id="receipt_date" name="receipt_date" required
+                     max="{{ today }}" value="{{ today }}">
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="amount">Amount Paid (₹ Optional)</label>
+              <input type="number" id="amount" name="amount" step="0.01" min="0"
+                     placeholder="e.g. 2500.00">
+            </div>
+            <div class="field">
+              <label for="payment_ref">UTR / Cheque / Transaction Ref (Optional)</label>
+              <input type="text" id="payment_ref" name="payment_ref"
+                     placeholder="e.g. UTR12345678 or Chq #452101">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="receipt_file">Receipt Photo or Scanned PDF *</label>
+            <input type="file" id="receipt_file" name="receipt_file" required
+                   accept=".jpg,.jpeg,.png,.webp,.pdf">
+            <p class="field__hint">Photograph with phone camera or upload PDF. EXIF GPS is stripped automatically.</p>
+          </div>
+
+          <div class="field">
+            <label for="notes">Additional Remarks (Optional)</label>
+            <input type="text" id="notes" name="notes" placeholder="e.g. Handed over to society manager at clubhouse">
+          </div>
+
+          <div style="margin-top:16px">
+            <button class="btn btn--primary" type="submit">Save Receipt to Vault</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

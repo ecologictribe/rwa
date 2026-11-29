@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Unit Dossier: {{ unit.canonical_code }} -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:14px">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px">
+    <div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px">
+        <span class="tag">Physical Unit Master</span>
+        <span class="tag tag--muted">Block: {{ unit.block_tower }}</span>
+        <span class="pill pill--ok">{{ unit.occupancy_status or 'OCCUPIED' }}</span>
+      </div>
+      <h1 style="margin:0 0 4px 0">{{ unit.canonical_code }} &middot; {{ unit.unit_type or 'Standard Flat' }}</h1>
+      <p class="muted mb-0">
+        Physical property dossier, resident history, maintenance log, and statutory occupancy records.
+      </p>
+    </div>
+    <div class="btn-group">
+      <a class="btn btn--sm" href="/admin?tab=2">&larr; Occupancy Matrix</a>
+      <a class="btn btn--sm" href="/admin/directory">&larr; Directory</a>
+      <a class="btn btn--sm btn--primary" href="/admin/directory/create">+ Allocate Resident</a>
+    </div>
+  </div>
+</div>
+
+{# Breadcrumb Navigation #}
+<nav aria-label="Breadcrumb" style="font-size:12px; margin-bottom:16px; color:var(--ink-soft)">
+  <a href="/admin" style="color:inherit">Admin</a> &gt;
+  <a href="/admin?tab=2" style="color:inherit">Occupancy</a> &gt;
+  <a href="/admin?tab=2" style="color:inherit">{{ unit.block_tower }}</a> &gt;
+  <strong>{{ unit.canonical_code }}</strong>
+</nav>
+
+{# Top Property Stats #}
+<div class="stat-strip" style="margin-bottom:20px">
+  <div class="stat">
+    <div class="stat__value mono">{{ unit.canonical_code }}</div>
+    <div class="stat__label">Unit Identifier</div>
+    <div class="stat__note">Number: {{ unit.unit_number }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ occupants | length }}</div>
+    <div class="stat__label">Registered Occupants</div>
+    <div class="stat__note">Primary &amp; family members</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value mono">{{ unit.parking_slot or 'None' }}</div>
+    <div class="stat__label">Parking Allocation</div>
+    <div class="stat__note">Exclusive designated bay</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ tickets | length }}</div>
+    <div class="stat__label">Maintenance Logs</div>
+    <div class="stat__note">Historical issues logged</div>
+  </div>
+</div>
+
+<div class="grid grid--wide" style="gap:20px">
+  {# Left Column: Unit Specs & Registered Residents #}
+  <div class="stack">
+    {# Card 1: Property Master Data #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Physical Specifications</h2>
+        <span class="rule-ref">Society Layout Master</span>
+      </div>
+      <div class="panel__body">
+        <dl class="meta" style="grid-template-columns: 140px 1fr; row-gap:8px">
+          <dt>Canonical Code</dt><dd><strong class="mono">{{ unit.canonical_code }}</strong></dd>
+          <dt>Block / Tower</dt><dd><strong>{{ unit.block_tower }}</strong></dd>
+          <dt>Flat / Plot Number</dt><dd class="mono">{{ unit.unit_number }}</dd>
+          <dt>Unit Type</dt><dd>{{ unit.unit_type or 'Residential Flat' }}</dd>
+          <dt>Occupancy Status</dt><dd><span class="pill pill--ok">{{ unit.occupancy_status or 'OWNER' }}</span></dd>
+          <dt>Designated Parking</dt><dd class="mono">{{ unit.parking_slot or 'No bay allocated' }}</dd>
+        </dl>
+      </div>
+    </section>
+
+    {# Card 2: Registered Occupants & Members #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Registered Residents &amp; Members ({{ occupants | length }})</h2>
+        <span class="rule-ref">Form-XII Roll-Down</span>
+      </div>
+      <div class="panel__body" style="padding:0">
+        {% if occupants %}
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:12px">
+            <thead>
+              <tr>
+                <th>Member Name</th><th>Form-XII Serial</th><th>Category</th><th>Contact</th><th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for m in occupants %}
+              <tr>
+                <td data-label="Member">
+                  <a href="/admin/directory/{{ m.id }}" style="font-weight:700; text-decoration:underline">
+                    {{ m.full_name }} &nearr;
+                  </a>
+                  <div class="rule-ref">{{ m.account_status }} &middot; {{ m.role }}</div>
+                </td>
+                <td data-label="Serial" class="mono small">{{ m.member_serial_no or '--' }}</td>
+                <td data-label="Category"><span class="tag">{{ m.membership_category or 'ORDINARY' }}</span></td>
+                <td data-label="Contact" class="mono small">
+                  {{ m.mobile_number }}<br>
+                  <span class="muted">{{ m.email }}</span>
+                </td>
+                <td data-label="Action">
+                  <a class="btn btn--sm btn--primary" href="/admin/directory/{{ m.id }}">Dossier &rarr;</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="muted mb-0 small" style="padding:14px">Zero members currently mapped to this unit.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  {# Right Column: Maintenance History & Admissions Linkage #}
+  <div class="stack">
+    {# Card 3: Unit Maintenance History #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center">
+        <h2 style="font-size:15px; margin:0">Maintenance Complaint History ({{ tickets | length }})</h2>
+        <a class="btn btn--sm" href="/admin/tickets">All Tickets &rarr;</a>
+      </div>
+      <div class="panel__body" style="padding:0">
+        {% if tickets %}
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:12px">
+            <thead>
+              <tr><th>#</th><th>Subject</th><th>Raiser</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {% for t in tickets %}
+              <tr>
+                <td data-label="Ticket" class="mono small">
+                  <a href="/admin/tickets/{{ t.id }}" style="font-weight:700; text-decoration:underline">{{ t.ticket_number }}</a>
+                </td>
+                <td data-label="Subject">
+                  <strong>{{ t.subject }}</strong>
+                  <div class="rule-ref">{{ t.category }} &middot; {{ t.priority }}</div>
+                </td>
+                <td data-label="Raiser">
+                  {% if t.raised_by %}
+                  <a href="/admin/directory/{{ t.raised_by }}" style="text-decoration:underline">{{ t.raiser }}</a>
+                  {% else %}{{ t.raiser }}{% endif %}
+                </td>
+                <td data-label="Status">
+                  <span class="pill {% if t.status == 'RESOLVED' %}pill--ok{% else %}pill--due{% endif %}" style="font-size:10px">
+                    {{ t.status }}
+                  </span>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="muted mb-0 small" style="padding:14px">No maintenance complaints logged for this unit.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {# Card 4: Historical Form-X Admissions Linkage #}
+    <section class="panel" style="margin:0">
+      <div class="panel__head">
+        <h2 style="font-size:15px; margin:0">Form-X Intake Applications ({{ form_x_apps | length }})</h2>
+        <span class="rule-ref">Rule 11(1) Origin</span>
+      </div>
+      <div class="panel__body" style="padding:0">
+        {% if form_x_apps %}
+        <div class="table-scroll">
+          <table class="responsive" style="font-size:12px">
+            <thead>
+              <tr><th>Applicant</th><th>Category</th><th>Submitted</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {% for a in form_x_apps %}
+              <tr>
+                <td data-label="Applicant">
+                  <strong>{{ a.applicant_name }}</strong>
+                  <div class="rule-ref">{{ a.email }}</div>
+                </td>
+                <td data-label="Category">{{ a.membership_category }}</td>
+                <td data-label="Date" class="mono small">{{ a.created_at[:10] }}</td>
+                <td data-label="Status"><span class="tag tag--positive">{{ a.status }}</span></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="muted mb-0 small" style="padding:14px">No digital Form-X applications originated for this unit code.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

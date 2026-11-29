@@ -76,6 +76,25 @@ def render(request: Request, name: str, context: dict | None = None, status_code
     }
     if context:
         ctx.update(context)
+    from .constants import (
+        QUALIFICATION_OPTIONS, OCCUPATION_OPTIONS, RECEIPT_CATEGORIES,
+        BANK_AND_PAYMENT_APP_OPTIONS, RECEIPT_TITLE_SUGGESTIONS,
+        HELPDESK_COMMON_SUBJECTS, HELPDESK_COMMON_LANDMARKS,
+        STATUTORY_CESSATION_REASONS, FORM_X_REJECTION_REASONS,
+        COMMITTEE_PORTFOLIOS, NOTICE_TITLE_TEMPLATES, ARCHIVAL_VERSION_REASONS
+    )
+    ctx["qualifications"] = QUALIFICATION_OPTIONS
+    ctx["occupations"] = OCCUPATION_OPTIONS
+    ctx["receipt_categories"] = RECEIPT_CATEGORIES
+    ctx["banks_and_apps"] = BANK_AND_PAYMENT_APP_OPTIONS
+    ctx["receipt_titles"] = RECEIPT_TITLE_SUGGESTIONS
+    ctx["helpdesk_subjects"] = HELPDESK_COMMON_SUBJECTS
+    ctx["helpdesk_landmarks"] = HELPDESK_COMMON_LANDMARKS
+    ctx["cessation_reasons"] = STATUTORY_CESSATION_REASONS
+    ctx["rejection_reasons"] = FORM_X_REJECTION_REASONS
+    ctx["portfolios"] = COMMITTEE_PORTFOLIOS
+    ctx["notice_templates"] = NOTICE_TITLE_TEMPLATES
+    ctx["version_reasons"] = ARCHIVAL_VERSION_REASONS
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
 
