@@ -157,6 +157,10 @@ def on_startup() -> None:
     if os.environ.get("RWA_AUTO_SEED", "true").lower() in {"1", "true", "yes"}:
         from . import seed
         seed.build()
+    
+    # Self-healing production alignment for cloud platforms (e.g. Render, Docker)
+    from . import bootstrap
+    bootstrap.ensure_production_alignment()
 
 
 def main() -> None:  # pragma: no cover - local convenience runner
