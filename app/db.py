@@ -50,12 +50,14 @@ def from_json(value: Any, default: Any = None) -> Any:
 
 
 def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(config.DATABASE_PATH, timeout=15, check_same_thread=False)
+    conn = sqlite3.connect(config.DATABASE_PATH, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA busy_timeout = 15000")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA temp_store = MEMORY")
+    conn.execute("PRAGMA mmap_size = 268435456")
     return conn
 
 
