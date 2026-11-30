@@ -5,13 +5,21 @@ import sqlite3
 import uuid
 from datetime import datetime
 
-DB_PATH = "data/rwa.db"
+from app import config
 
-def run():
-    con = sqlite3.connect(DB_PATH)
+DB_PATH = config.DATABASE_PATH
+
+def run(db_path=None):
+    target_path = db_path or DB_PATH
+    con = sqlite3.connect(target_path)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
+    try:
+        _do_migrate(con)
+    finally:
+        con.close()
 
+def _do_migrate(con):
     # 1. Create Tables
     con.execute("""
     CREATE TABLE IF NOT EXISTS service_providers (
@@ -487,7 +495,6 @@ Let's crowdsource our best local contacts to make daily home maintenance easier 
     print("Migration successful!")
     print(f"Total service providers seeded: {len(providers_data)}")
     print(f"Total reviews seeded: {con.execute('SELECT COUNT(*) FROM service_reviews').fetchone()[0]}")
-    con.close()
 
 if __name__ == "__main__":
     run()
