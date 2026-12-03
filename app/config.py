@@ -51,7 +51,7 @@ DATABASE_PATH = Path(os.environ.get("RWA_DATABASE_PATH", DATA_DIR / "rwa.db"))
 
 # Society identity (Sec. 10(2)) -- overridable per deployment.
 SOCIETY_NAME = os.environ.get("RWA_SOCIETY_NAME", "Greenwood Residency RWA")
-SOCIETY_REG_NO = os.environ.get("RWA_SOCIETY_REG_NO", "HRS/HR/2014/1187")
+SOCIETY_REG_NO = os.environ.get("RWA_SOCIETY_REG_NO", "00680")
 SOCIETY_ADDRESS = os.environ.get(
     "RWA_SOCIETY_ADDRESS",
     "Registered Office: A-Block Club House, Greenwood Residency, "

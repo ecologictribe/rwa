@@ -61,7 +61,7 @@ def build() -> None:
         (
             SOCIETY_ID,
             "Greenwood Residency Welfare Association",
-            "HRS/HR/2014/1187",
+            "00680",
             "Registered Office: A-Block Club House, Greenwood Residency, "
             "Sector 47, Gurugram, Haryana 122018",
             "office@greenwoodrwa.in",

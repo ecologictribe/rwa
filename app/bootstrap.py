@@ -19,7 +19,7 @@ from . import config, db, security
 logger = logging.getLogger("rwa.bootstrap")
 
 AANCHAL_SOCIETY_NAME = "Aanchal Vihar Welfare Society"
-AANCHAL_REG_NO = "HR-01-2023-01892"
+AANCHAL_REG_NO = "00680"
 AANCHAL_OFFICE = "Aanchal Vihar, Lohgarh, Pinjore, Panchkula, Haryana 134102"
 AANCHAL_EMAIL = "office@aanchalvihar.org"
 AANCHAL_PHONE = "+91 98728 56485"

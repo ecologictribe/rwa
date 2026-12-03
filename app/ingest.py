@@ -1,4 +1,4 @@
-"""Enterprise Data Ingestion & ETL Harness for Pramāna Sovereign RWA (HRS/HR/2014/1187).
+"""Enterprise Data Ingestion & ETL Harness for Pramāna Sovereign RWA (00680).
 
 Supports high-throughput, transactional bulk insertion and incremental ingestion
 of actual enterprise records with multi-layer validation, invariant synchronization,
