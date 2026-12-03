@@ -59,6 +59,12 @@ def main() -> int:
         check("GET /notices has statutory citations", client.get("/notices"), 200, "Sec. 10(2)")
         check("GET /contacts", client.get("/contacts"), 200, "Emergency")
         check("GET /apply", client.get("/apply"), 200, "Form-X")
+        r = client.get("/apply/form")
+        check("GET /apply/form returns blank membership PDF", r, 200)
+        assert r.headers.get("content-type", "").startswith("application/pdf")
+        assert "attachment" in r.headers.get("content-disposition", "")
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"FORM-X" in r.content
         check("GET /api/health", client.get("/api/health"), 200, "ok")
         check("GET /manifest", client.get("/manifest"), 200, "RWA Governance")
         check("GET /static/css/app.css", client.get("/static/css/app.css"), 200, "data-theme")

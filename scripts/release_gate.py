@@ -4,7 +4,7 @@ Executes all pre-flight and release verification gates:
   Gate 1: SQLite Database Integrity & Foreign Key Pragma Checks
   Gate 2: Lexical & Canonical Spelling Invariant Audit
   Gate 3: HTML & CSS DOM / Box-Model Lint Suite
-  Gate 4: Full End-to-End Route & RBAC Smoke Test Suite (152 assertions)
+  Gate 4: Full End-to-End Route & RBAC Smoke Test Suite (153 assertions)
   Gate 5: Live HTTP Service Daemon Probes & Health Endpoint
 
 Exits with code 0 only if 100% of all release gates pass cleanly.
@@ -128,7 +128,7 @@ def main() -> int:
         ("Database Schema & Foreign Key Invariants", gate_db_integrity),
         ("Lexical & Canonical Spelling Invariant Audit", gate_spelling),
         ("HTML / CSS Structure & DOM Invariants", gate_ui_lint),
-        ("End-to-End Automated Test Suite (152 Tests)", gate_smoke_tests),
+        ("End-to-End Automated Test Suite (153 Tests)", gate_smoke_tests),
         ("Production HTTP Daemon Health & Endpoints", gate_daemon_health),
     ]
     

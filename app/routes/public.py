@@ -12,9 +12,10 @@ from pathlib import Path
 
 import markdown as md
 from fastapi import APIRouter, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from .. import audit, config, db, security
+from ..membership_form import build_blank_membership_form_pdf
 from ..render import flash, render
 from ..storage import is_at_least_21, term_progress
 
@@ -444,6 +445,25 @@ def apply_form(
             "today": date.today().isoformat(),
         },
         status_code=status_code,
+    )
+
+
+@router.get("/apply/form")
+def apply_blank_form(request: Request):
+    """Download a blank, printable Form-X membership application (PDF).
+
+    Lets applicants who prefer the paper path fill the form by hand and deliver
+    it to the society office instead of submitting the digital form.
+    """
+    society = db.query_one("SELECT * FROM societies LIMIT 1") or {}
+    pdf = build_blank_membership_form_pdf(society)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="form-x-membership-application-blank.pdf"',
+            "Cache-Control": "no-cache",
+        },
     )
 
 
