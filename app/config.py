@@ -57,7 +57,7 @@ SOCIETY_ADDRESS = os.environ.get(
     "Registered Office: A-Block Club House, Greenwood Residency, "
     "Sector 47, Gurugram, Haryana 122018",
 )
-SOCIETY_EMAIL = os.environ.get("RWA_SOCIETY_EMAIL", "office@greenwoodrwa.in")
+SOCIETY_EMAIL = os.environ.get("RWA_SOCIETY_EMAIL", "rwaanchalvihar@gmail.com")
 SOCIETY_PHONE = os.environ.get("RWA_SOCIETY_PHONE", "+91 124 456 7890")
 
 SESSION_COOKIE_NAME = "rwa_session"

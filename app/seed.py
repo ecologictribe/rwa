@@ -64,7 +64,7 @@ def build() -> None:
             "00680",
             "Registered Office: A-Block Club House, Greenwood Residency, "
             "Sector 47, Gurugram, Haryana 122018",
-            "office@greenwoodrwa.in",
+            "rwaanchalvihar@gmail.com",
             "+91 124 456 7890",
             0,
             db.to_json({"collegium_threshold": 300}),
