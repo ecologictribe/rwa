@@ -146,7 +146,7 @@ def ensure_production_alignment() -> None:
                     id, society_id, user_id, designation, selection_mode,
                     election_or_cooption_ref, term_start_date, term_end_date,
                     statutory_form_type, filing_due_date, is_active, created_at
-                ) VALUES (?, ?, ?, ?, 'ELECTED', 'AGM-2023-RES-01', '2023-11-23', '2026-11-22', 'FORM_XVII', '2023-12-08', 1, ?)""",
+                ) VALUES (?, ?, ?, ?, 'ELECTED_GBM', 'AGM-2023-RES-01', '2023-11-23', '2026-11-22', 'FORM_XVII', '2023-12-08', 1, ?)""",
                 (cm_id, society_id, user_id, desig, now_iso)
             )
 
