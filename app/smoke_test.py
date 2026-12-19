@@ -273,6 +273,50 @@ def main() -> int:
         check("GET /admin/exports/tickets/csv", client.get("/admin/exports/tickets/csv"), 200, "Ticket Number")
         check("GET /admin/exports/audit/csv", client.get("/admin/exports/audit/csv"), 200, "Rule Reference")
         check("GET /admin/exports has Rule 23", client.get("/admin/exports"), 200, "Rule 23")
+        check("GET /admin/exports links to reports", client.get("/admin/exports"), 200, "Annual &amp; Statutory Reports")
+
+        # ---------------- Annual & statutory PDF reports (Sec. 50(1)) -------
+        check("GET /admin/exports/reports", client.get("/admin/exports/reports"),
+              200, "Annual Report on the Working of the Society")
+
+        r = client.get("/admin/exports/reports/annual/pdf")
+        check("GET /admin/exports/reports/annual/pdf", r, 200)
+        assert r.headers.get("content-type", "").startswith("application/pdf")
+        assert "attachment" in r.headers.get("content-disposition", "")
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"Annual Report on the Working of the Society" in r.content
+        assert b"District Registrar" in r.content          # letter addressee
+        assert b"Sir," in r.content                        # letter salutation
+        assert b"Yours faithfully" in r.content
+        assert b"true and correct" in r.content            # Rule 23 declaration
+        assert b"Page 1 of" in r.content                   # running footer
+
+        r = client.get("/admin/exports/reports/compliance/pdf")
+        check("GET /admin/exports/reports/compliance/pdf", r, 200)
+        assert r.headers.get("content-type", "").startswith("application/pdf")
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"Statutory Filings & Compliance Report" in r.content
+
+        r = client.get("/admin/exports/reports/helpdesk/pdf")
+        check("GET /admin/exports/reports/helpdesk/pdf", r, 200)
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"Grievance Redressal" in r.content
+
+        # Financial-year + signatory selection are honoured
+        r = client.get("/admin/exports/reports/annual/pdf",
+                       params={"fy": "2025-26", "sign": ["PRESIDENT", "TREASURER"]})
+        check("GET annual/pdf with fy=2025-26 and chosen signatories", r, 200)
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"Financial Year 2025-26" in r.content
+        assert b"Treasurer" in r.content                   # selected signatory drawn
+        assert "annual_report_2025_26" in r.headers.get("content-disposition", "")
+
+        check("GET unknown report slug -> 404",
+              client.get("/admin/exports/reports/nonsense/pdf"), 404)
+
+        # The export must be recorded in the immutable audit trail
+        check("Report export is audited",
+              client.get("/admin/exports/audit/csv"), 200, "REPORT_EXPORTED")
 
         # ---------------- Member portal ----------------
         client.get("/logout", follow_redirects=False)
@@ -378,6 +422,12 @@ def main() -> int:
         # A member must not reach the admin workspace.
         r = client.get("/admin", follow_redirects=False)
         check("Member blocked from /admin", r, (302, 403))
+
+        # Statutory PDF reports are office-bearer only (export_registers).
+        r = client.get("/admin/exports/reports", follow_redirects=False)
+        check("Member blocked from /admin/exports/reports", r, (302, 403))
+        r = client.get("/admin/exports/reports/annual/pdf", follow_redirects=False)
+        check("Member blocked from report PDF", r, (302, 403))
 
         # Anonymous must not reach the portal.
         client.get("/logout", follow_redirects=False)
@@ -506,6 +556,12 @@ def main() -> int:
                     follow_redirects=False)
         r = client.get("/admin/tickets")
         check("DATA_OPERATOR can access /admin/tickets desk", r, 200)
+
+        # ...but DATA_OPERATOR must not download statutory reports.
+        r = client.get("/admin/exports/reports", follow_redirects=False)
+        check("DATA_OPERATOR blocked from /admin/exports/reports", r, (302, 403))
+        r = client.get("/admin/exports/reports/annual/pdf", follow_redirects=False)
+        check("DATA_OPERATOR blocked from report PDF", r, (302, 403))
 
         # 8. Resident document download
         client.get("/logout", follow_redirects=False)

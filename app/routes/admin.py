@@ -14,10 +14,10 @@ import hashlib
 import io
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from .. import audit, config, db, security
+from .. import audit, config, db, report_pdf, reports, security
 from ..render import flash, render
 from ..security import Principal, require_capability, require_roles
 from ..storage import (
@@ -2415,6 +2415,73 @@ def export_audit_csv(principal: Principal = require_capability("view_audit")):
         content="\ufeff" + output.getvalue(),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Annual & statutory PDF reports (Sec. 50(1) package) -- admin-only downloads
+# ---------------------------------------------------------------------------
+
+@router.get("/exports/reports", response_class=HTMLResponse)
+def exports_reports(request: Request,
+                    principal: Principal = require_capability("export_registers")):
+    fy = reports.current_fy()
+    return render(
+        request,
+        "admin/reports.html",
+        {
+            "report_list": [
+                {"slug": slug, **meta} for slug, meta in reports.REPORTS.items()
+            ],
+            "fy_options": [fy] + [reports.offset_fy(fy, -i) for i in (1, 2, 3)],
+            "signatory_options": reports.committee_signatories(),
+            "today": date.today().isoformat(),
+        },
+    )
+
+
+@router.get("/exports/reports/{slug}/pdf")
+def export_report_pdf(
+    request: Request,
+    slug: str,
+    fy: str = "",
+    sign: list[str] = Query(default=[]),
+    principal: Principal = require_capability("export_registers"),
+):
+    """Generate a letterheaded PDF report (Sec. 50(1) / Rule 23 package).
+
+    ``sign`` carries the designation codes of the office-bearers who endorse
+    the Rule 23 declaration; empty/unknown selections fall back to the
+    statutory defaults for the report (President + Secretary for the annual
+    report, per Sec. 50(1)(iv)).
+    """
+    if slug not in reports.REPORTS:
+        raise HTTPException(404, "Unknown report.")
+    fy_value = reports.parse_fy(fy)
+    model = reports.build_report(slug, fy_value)
+    signatories = reports.resolve_signatories(sign, model["default_signatories"])
+    society = db.query_one("SELECT * FROM societies LIMIT 1") or {}
+    pdf = report_pdf.build_report_pdf(model, society, signatories)
+
+    audit.log(
+        action="REPORT_EXPORTED",
+        rule_ref=model["rule_ref"],
+        entity_type="REPORT",
+        entity_id=slug,
+        diff={"fy": fy_value,
+              "signatories": [s["designation"] for s in signatories]},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+
+    filename = (f"{slug}_report_{fy_value.replace('-', '_')}"
+                f"_{date.today().isoformat()}.pdf")
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                 "Cache-Control": "no-cache"},
     )
 
 

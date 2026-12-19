@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Annual &amp; Statutory Reports -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <span class="tag tag--accent">Annual &amp; Statutory Reports</span>
+  <span class="tag tag--muted">Sec. 50(1) package &middot; Rule 23 Verification</span>
+  <h1>Reports for the District Registrar &amp; the Governing Body</h1>
+  <p>Letterheaded A4 PDF reports generated straight from the Society's registers: the
+     statutory Sec. 50(1)(iv) annual report on the working of the Society, plus the
+     compliance and grievance reports the Governing Body needs to run the Society.
+     Every download carries the registered Society identity header (Sec. 10(2) &amp;
+     Rule 6), the Rule 23 verification declaration and the signature block selected
+     below. Office-bearers only &mdash; gated by the <span class="mono">export_registers</span>
+     capability.</p>
+</div>
+
+<div class="btn-group" style="margin-bottom:18px">
+  <a class="btn" href="/admin/exports">Back to exports</a>
+  <a class="btn" href="/admin">Dashboard</a>
+</div>
+
+<div class="stat-strip" style="margin-bottom:20px">
+  <div class="stat">
+    <div class="stat__value">{{ fy_options[0] }}</div>
+    <div class="stat__label">Current financial year</div>
+    <div class="stat__note">1 April &ndash; 31 March, pre-selected</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ signatory_options | length }}</div>
+    <div class="stat__label">Eligible signatories</div>
+    <div class="stat__note">Active Governing Body members</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ today }}</div>
+    <div class="stat__label">Generated on</div>
+    <div class="stat__note">Stamped into every export</div>
+  </div>
+</div>
+
+<div class="grid grid--wide">
+  {% for r in report_list %}
+  <article class="card">
+    <div class="badge-row">
+      <span class="tag tag--accent">{{ r.slug | upper }}</span>
+      <span class="tag tag--muted">{{ r.ref }}</span>
+    </div>
+    <h3 class="card__title">{{ r.title }}</h3>
+    <p class="card__meta">{{ r.summary }}</p>
+
+    <form method="get" action="/admin/exports/reports/{{ r.slug }}/pdf">
+      <div class="field">
+        <label for="fy-{{ r.slug }}">Financial year</label>
+        <select id="fy-{{ r.slug }}" name="fy">
+          {% for f in fy_options %}
+          <option value="{{ f }}">{{ f }}</option>
+          {% endfor %}
+        </select>
+        <p class="rule-ref">Rule reference: {{ r.rule_ref }}</p>
+      </div>
+
+      <fieldset>
+        <legend>Signature block &mdash; Rule 23 endorsement</legend>
+        <p class="small muted" style="margin-bottom:6px">
+          Tick the office-bearers who sign this copy. The defaults follow the
+          statute (annual report: President + Secretary, Sec. 50(1)(iv)); any two
+          office-bearers satisfy Rule 23.
+        </p>
+        {% for s in signatory_options %}
+        <label class="checkbox" for="sign-{{ r.slug }}-{{ s.designation }}">
+          <input type="checkbox" id="sign-{{ r.slug }}-{{ s.designation }}"
+                 name="sign" value="{{ s.designation }}"
+                 {% if s.designation in r.default_signatories %}checked{% endif %}>
+          <span>{{ s.name }} &mdash; <strong>{{ s.label }}</strong></span>
+        </label>
+        {% else %}
+        <p class="small muted">No active Governing Body members are recorded, so no
+           signature block can be drawn. Appoint the roster first.</p>
+        {% endfor %}
+      </fieldset>
+
+      <button class="btn btn--primary" type="submit">Download PDF</button>
+    </form>
+  </article>
+  {% endfor %}
+</div>
+
+{# ---- What the Sec. 50(1) package contains ---- #}
+<section class="panel" style="margin-top:6px">
+  <div class="panel__head">
+    <h2>The Sec. 50(1) annual package</h2>
+    <span class="rule-ref">Filed within 30 days of the AGM &middot; Rule 24</span>
+  </div>
+  <div class="panel__body">
+    <p>The annual return to the District Registrar under Sec. 50(1) of the Haryana
+       Registration and Regulation of Societies Act, 2012 is a package of six items:</p>
+    <ul>
+      <li><strong>(i)</strong> List of members as on 31 March with additions and
+          deletions &mdash; <strong>Form-XV</strong> (Rule 13, Rule 24(2)),
+          <a href="/admin/exports/form-xv/csv">export as CSV</a>.</li>
+      <li><strong>(ii)</strong> Collegium &amp; electoral college lists &mdash; only
+          when the Society exceeds 300 members (Rule 24(3)).</li>
+      <li><strong>(iii)</strong> List of office-bearers with changes &mdash;
+          <strong>Form-XVII-B</strong> (Rule 19(3), Rule 24(4)).</li>
+      <li><strong>(iv)</strong> Annual report on the working of the Society, certified
+          by the President and the Secretary &mdash; the <strong>Annual Report</strong>
+          above (Rule 24(5)). No form number is prescribed for this item.</li>
+      <li><strong>(v)</strong> Balance sheet, receipt &amp; expenditure statement and
+          auditor's report (Rule 24(6)) &mdash; attached from the audited records.</li>
+      <li><strong>(vi)</strong> Copy of special resolutions as passed (Rule 24(7)) &mdash;
+          held in the document vault.</li>
+    </ul>
+    <p class="rule-ref">
+      Filing fee: Rs. 500 for the annual return / balance sheet (Appendix-1,
+      Schedule B). Late filing attracts an escalating penalty under Rule 24(8).
+      AGM is due within 6 months of the financial-year close (Rule 24(1)).
+    </p>
+  </div>
+</section>
+
+<div class="btn-group">
+  <button class="btn btn--primary" type="button" onclick="window.print()">Print / save as PDF</button>
+  <a class="btn" href="/admin/exports">Back to exports</a>
+</div>
+{% endblock %}
