@@ -84,6 +84,17 @@
             Permanent: {{ a.permanent_address }}
             {% if a.residential_address != a.permanent_address %}<br>Residential: {{ a.residential_address }}{% endif %}
           </p>
+          {% if a.photo_path %}
+          <div style="display:flex; gap:12px; align-items:center; margin:8px 0 10px">
+            <img src="/admin/admissions/{{ a.id }}/photo"
+                 alt="Photograph of {{ a.applicant_name }}"
+                 style="width:64px; height:82px; object-fit:cover; border:1px solid rgba(0,0,0,.25); border-radius:3px; background:#fff">
+            <div>
+              <p class="rule-ref" style="margin:0 0 4px 0">Passport-size photograph on record (Sec. 21(5))</p>
+              <a class="btn btn--sm" href="/admin/admissions/{{ a.id }}/photo" target="_blank">View full size</a>
+            </div>
+          </div>
+          {% endif %}
           {% if a.proof_filename %}
           <p class="rule-ref">Proof attached: {{ a.proof_filename }} (Sec. 21(5))</p>
           {% if a.id_proof_path %}

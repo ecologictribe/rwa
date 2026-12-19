@@ -6,6 +6,7 @@ self-registration application.
 
 from __future__ import annotations
 
+import io
 import shutil
 from datetime import date, datetime
 from pathlib import Path
@@ -491,6 +492,7 @@ async def apply_submit(
     decl_sound_mind: str = Form(""),
     decl_moral_turpitude: str = Form(""),
     proof: UploadFile = File(None),
+    photo: UploadFile = File(None),
 ):
     errors: list[str] = []
     values = {
@@ -616,6 +618,35 @@ async def apply_submit(
         else:
             proof_filename = Path(proof.filename).name
 
+    # --- Passport-size photograph (Sec. 21(5)) ----------------------------
+    photo_filename = None
+    photo_path = None
+    if not photo or not photo.filename:
+        errors.append(
+            "A recent passport-size photograph of the applicant is mandatory "
+            "on Form-X (Sec. 21(5), Rule 11(1))."
+        )
+    else:
+        photo_ext = Path(photo.filename).suffix.lower()
+        if photo_ext not in config.PHOTO_ALLOWED_EXTS:
+            errors.append(
+                "Photograph must be a JPG or PNG file (Sec. 21(5))."
+            )
+        else:
+            photo.file.seek(0, io.SEEK_END)
+            photo_size = photo.file.tell()
+            photo.file.seek(0)
+            if photo_size == 0:
+                errors.append("The uploaded photograph is empty. Re-select the file.")
+            elif photo_size > config.PHOTO_MAX_UPLOAD_BYTES:
+                errors.append(
+                    "Photograph must be smaller than "
+                    f"{config.PHOTO_MAX_UPLOAD_BYTES // (1024 * 1024)} MB "
+                    "(Sec. 21(5))."
+                )
+            else:
+                photo_filename = Path(photo.filename).name
+
     if errors:
         return apply_form(request, errors=errors, values=values, status_code=422)
 
@@ -630,14 +661,21 @@ async def apply_submit(
         with open(target_dest, "wb") as buffer:
             shutil.copyfileobj(proof.file, buffer)
 
+    if photo and photo.filename and photo_filename:
+        photo_ext = Path(photo.filename).suffix.lower()
+        photo_path = f"form_x_photo_{app_id}{photo_ext}"
+        with open(config.UPLOAD_DIR / photo_path, "wb") as buffer:
+            shutil.copyfileobj(photo.file, buffer)
+
     db.execute(
         """INSERT INTO form_x_applications
            (id, society_id, applicant_name, father_or_spouse_name, date_of_birth,
             occupation, qualification, aadhaar_number,
             membership_category, flat_id, mobile_number, email, permanent_address,
-            residential_address, proof_filename, id_proof_path, fee_instrument_ref,
+            residential_address, proof_filename, id_proof_path,
+            photo_filename, photo_path, fee_instrument_ref,
             sec16_declarations, aims_subscribed, status, created_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             app_id,
             society_id,
@@ -655,6 +693,8 @@ async def apply_submit(
             residential_address.strip(),
             proof_filename,
             id_proof_path,
+            photo_filename,
+            photo_path,
             db.to_json({
                 "type": fee_instrument_type,
                 "number": fee_instrument_number.strip(),

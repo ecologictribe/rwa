@@ -66,3 +66,8 @@ ENVIRONMENT = os.environ.get("RWA_ENV", "production")
 DEBUG = ENVIRONMENT.lower() in {"dev", "development", "debug"}
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB cap per spec 9.1
+
+# Passport-size photograph of the applicant (Sec. 21(5)) -- far smaller than a
+# document scan, so it gets its own tighter cap.
+PHOTO_MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+PHOTO_ALLOWED_EXTS = {".jpg", ".jpeg", ".png"}

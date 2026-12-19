@@ -143,6 +143,27 @@ class _Canvas:
             self.text(_MARGIN + 16, self.y, line, size=9)
         self.advance(18)
 
+    def photo_box(self,
+                  caption: str = "Passport-size photograph of the applicant  (Sec. 21(5))",
+                  label: str = "Affix one recent passport-size photograph here") -> None:
+        """Reserved area for the applicant's photograph (statutory enclosure)."""
+        w, h = 84, 112
+        self._ensure(h + 26)
+        x = _PAGE_W - _MARGIN - w
+        top = self.y
+        self.text(_MARGIN, top - 12, caption, size=8.5, color=_LABEL)
+        self.text(_MARGIN, top - 26,
+                  "Affix and staple / paste the photograph. Do not sign across it.",
+                  size=8, color=_LABEL)
+        self.box(x, top - h, w, h, width=0.9)
+        inner = max(8, int((w - 14) / (8 * 0.52)))
+        lines = _wrap(label, inner)
+        block = len(lines) * 11
+        y0 = top - (h - block) / 2 - 6
+        for i, line in enumerate(lines):
+            self.text(x + 7, y0 - i * 11, line, size=8, color=_LABEL)
+        self.advance(h + 16)
+
     def paragraph(self, text: str, *, size: float = 8.5, color: str | None = None,
                   leading: float = 11) -> None:
         max_chars = max(20, int(self.content_width / (size * 0.52)))
@@ -245,15 +266,17 @@ def build_blank_membership_form_pdf(society: dict | None = None) -> bytes:
 
     c.text(_MARGIN, c.y, "Instructions", size=9, font=_FONT_BOLD)
     c.advance(12)
+    instr_max = max(20, int(c.content_width / (8.5 * 0.52)))
     for line in (
         "1.  Complete this form in BLOCK LETTERS and submit it, with the required enclosures, to the society office.",
-        "2.  Enclose: a self-attested Aadhaar / identity and address proof, one passport-size photograph, and proof of the non-cash admission fee.",
+        "2.  Enclose: a self-attested Aadhaar / identity and address proof, one recent passport-size photograph (paste it in the box provided in Part A), and proof of the non-cash admission fee.",
         "3.  Cash is not accepted. The admission fee must be paid from the applicant's own bank account (Rule 11(1)).",
         "4.  Minimum age for admission is 21 years on the date of admission (Sec. 16(i)).",
         "5.  Alternatively, complete the digital Form-X on the society portal - the fields are identical.",
     ):
-        c.text(_MARGIN, c.y, line, size=8.5)
-        c.advance(11)
+        for i, part in enumerate(_wrap(line, instr_max)):
+            c.text(_MARGIN if i == 0 else _MARGIN + 14, c.y, part, size=8.5)
+            c.advance(11)
 
     # -- Part A --------------------------------------------------------------
     c.section("PART A - PERSONAL PARTICULARS")
@@ -261,6 +284,7 @@ def build_blank_membership_form_pdf(society: dict | None = None) -> bytes:
     c.field_row("Date of Birth (DD/MM/YYYY)", "Membership Category")
     c.field_row("Aadhaar Number (12 digits)", "House / Flat / Plot No.")
     c.field_row("Educational / Professional Qualification", "Occupation")
+    c.photo_box()
 
     # -- Part B --------------------------------------------------------------
     c.section("PART B - UNIT & CONTACT DETAILS")

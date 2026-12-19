@@ -97,6 +97,8 @@ def init_db() -> None:
             ("form_x_applications", "qualification", "TEXT"),
             ("form_x_applications", "aadhaar_number", "TEXT"),
             ("form_x_applications", "id_proof_path", "TEXT"),
+            ("form_x_applications", "photo_filename", "TEXT"),
+            ("form_x_applications", "photo_path", "TEXT"),
             ("audit_logs", "prev_hash", "TEXT"),
             ("audit_logs", "entry_hash", "TEXT"),
         ]:

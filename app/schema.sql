@@ -284,6 +284,8 @@ CREATE TABLE IF NOT EXISTS form_x_applications (
     aims_subscribed       INTEGER NOT NULL DEFAULT 0, -- Sec. 16(ii)/20(1)
     proof_filename        TEXT,
     id_proof_path         TEXT,
+    photo_filename        TEXT,               -- Passport-size photograph of the applicant
+    photo_path            TEXT,               -- Sec. 21(5): statutory photograph on record
     status                TEXT NOT NULL DEFAULT 'PENDING_VERIFICATION'
                           CHECK (status IN ('PENDING_VERIFICATION','APPROVED','REJECTED')),
     reviewed_by           TEXT REFERENCES users(id),

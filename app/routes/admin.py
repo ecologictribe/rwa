@@ -1231,10 +1231,11 @@ def admission_approve(request: Request, app_id: str,
                (id, society_id, unit_id, member_serial_no, full_name,
                 father_or_spouse_name, date_of_birth, occupation, qualification,
                 aadhaar_number, permanent_address, residential_address, id_proof_path,
+                profile_photo_path,
                 mobile_number, email, role, membership_category, fee_instrument_ref,
                 sec16_declarations, admission_date, register_entry_due_date, password_hash,
                 account_status, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 user_id,
                 soc_id,
@@ -1249,6 +1250,7 @@ def admission_approve(request: Request, app_id: str,
                 row["permanent_address"],
                 row["residential_address"],
                 row.get("id_proof_path") or None,
+                row.get("photo_path") or None,
                 clean_mob,
                 clean_email,
                 "MEMBER",
@@ -1342,6 +1344,22 @@ def admission_proof_download(
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="Attached proof file not found on server.")
     return FileResponse(path, filename=row.get("proof_filename") or path.name)
+
+
+@router.get("/admissions/{app_id}/photo")
+def admission_photo_view(
+    request: Request,
+    app_id: str,
+    principal: Principal = require_capability("approve_member"),
+):
+    """View the applicant's statutory passport-size photograph (Sec. 21(5))."""
+    row = db.query_one("SELECT * FROM form_x_applications WHERE id = ?", (app_id,))
+    if not row or not row.get("photo_path"):
+        raise HTTPException(status_code=404, detail="No photograph attached to this application.")
+    path = get_safe_upload_path(row["photo_path"])
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Attached photograph not found on server.")
+    return FileResponse(path, filename=row.get("photo_filename") or path.name)
 
 
 # ---------------------------------------------------------------------------

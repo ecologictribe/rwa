@@ -59,12 +59,16 @@ def main() -> int:
         check("GET /notices has statutory citations", client.get("/notices"), 200, "Sec. 10(2)")
         check("GET /contacts", client.get("/contacts"), 200, "Emergency")
         check("GET /apply", client.get("/apply"), 200, "Form-X")
+        check("Form-X has passport-size photograph upload", client.get("/apply"), 200,
+              must_contain='name="photo"')
         r = client.get("/apply/form")
         check("GET /apply/form returns blank membership PDF", r, 200)
         assert r.headers.get("content-type", "").startswith("application/pdf")
         assert "attachment" in r.headers.get("content-disposition", "")
         assert r.content.startswith(b"%PDF-1.4")
         assert b"FORM-X" in r.content
+        # Blank paper form carries the statutory photograph box (Sec. 21(5)).
+        assert b"passport-size photograph" in r.content
         check("GET /api/health", client.get("/api/health"), 200, "ok")
         check("GET /manifest", client.get("/manifest"), 200, "RWA Governance")
         check("GET /static/css/app.css", client.get("/static/css/app.css"), 200, "data-theme")
@@ -124,13 +128,28 @@ def main() -> int:
         check("Form-X blocks missing Sec. 16(iv) declarations", r, 422,
               must_contain="undischarged insolvent")
 
+        # Missing photograph must be rejected (Sec. 21(5)).
+        nophoto = dict(under21, date_of_birth="1990-01-01", email="nophoto@example.com")
+        r = client.post("/apply", data=nophoto, follow_redirects=False)
+        check("Form-X blocks missing passport-size photograph (Sec. 21(5))", r, 422,
+              must_contain="passport-size photograph")
+
+        # Photograph must be JPG/PNG (Sec. 21(5)).
+        badphoto = dict(under21, date_of_birth="1990-01-01", email="badphoto@example.com")
+        r = client.post("/apply", data=badphoto,
+                        files={"photo": ("photo.gif", b"GIF89a not a jpeg", "image/gif")},
+                        follow_redirects=False)
+        check("Form-X rejects non-JPG/PNG photograph", r, 422, must_contain="JPG or PNG")
+
         # Valid application must be accepted and redirect.
         db.execute("DELETE FROM form_x_applications WHERE lower(email) = 'valid.applicant@example.com'")
         valid = dict(under21, date_of_birth="1990-06-15",
                      applicant_name="Valid Applicant",
                      email="valid.applicant@example.com",
                      mobile_number="+919877776666")
-        r = client.post("/apply", data=valid, follow_redirects=False)
+        r = client.post("/apply", data=valid,
+                        files={"photo": ("valid_photo.jpg", b"\xff\xd8\xff\xe0 simulated jpeg", "image/jpeg")},
+                        follow_redirects=False)
         check("Valid Form-X application accepted", r, 303)
 
         # ---------------- Auth ----------------
@@ -381,7 +400,10 @@ def main() -> int:
         # 3. Form-X multipart proof upload & Admin proof review
         form_x_email = f"applicant_test_{db.new_id()[:6]}@example.com"
         form_x_mob = f"9811{db.new_id()[:6]}"
-        files = {"proof": ("kyc_proof.pdf", b"%PDF-1.4 simulated proof content", "application/pdf")}
+        files = {
+            "proof": ("kyc_proof.pdf", b"%PDF-1.4 simulated proof content", "application/pdf"),
+            "photo": ("applicant_photo.jpg", b"\xff\xd8\xff\xe0 simulated passport photo", "image/jpeg"),
+        }
         r = client.post(
             "/apply",
             data={
@@ -413,6 +435,7 @@ def main() -> int:
         created_app = db.query_one("SELECT * FROM form_x_applications WHERE email = ?", (form_x_email,))
         assert created_app is not None
         assert created_app["id_proof_path"] is not None
+        assert created_app["photo_path"] is not None
 
         # Admin login to view and approve
         client.get("/logout", follow_redirects=False)
@@ -421,6 +444,8 @@ def main() -> int:
                     follow_redirects=False)
         r = client.get(f"/admin/admissions/{created_app['id']}/proof")
         check("Admin can download/view applicant KYC proof", r, 200)
+        r = client.get(f"/admin/admissions/{created_app['id']}/photo")
+        check("Admin can view applicant passport-size photograph (Sec. 21(5))", r, 200)
 
         # Approve applicant and check users.id_proof_path & v_statutory_countdowns
         r = client.post(f"/admin/admissions/{created_app['id']}/approve", follow_redirects=False)
@@ -428,6 +453,7 @@ def main() -> int:
         admitted_user = db.query_one("SELECT * FROM users WHERE email = ?", (form_x_email,))
         assert admitted_user is not None
         assert admitted_user["id_proof_path"] == created_app["id_proof_path"]
+        assert admitted_user["profile_photo_path"] == created_app["photo_path"]
         assert admitted_user["account_status"] == "PENDING"
         # Verify admitted pending user appears in statutory countdown SLA
         sla_entry = db.query_one("SELECT * FROM v_statutory_countdowns WHERE entity_id = ?", (admitted_user["id"],))
