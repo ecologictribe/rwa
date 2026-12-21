@@ -18,6 +18,30 @@
   </div>
 </article>
 
+{# ---- Elected-body signatures (two office-bearers gate publication) ---- #}
+{% if notice.endorsements %}
+<div class="panel">
+  <div class="panel__head">
+    <h2>Signed by the elected body</h2>
+    <span class="rule-ref">Two office-bearer signatures &middot; HRRS Sec. 10(2)</span>
+  </div>
+  <div class="panel__body">
+    <div style="display:flex; gap:28px; flex-wrap:wrap">
+      {% for e in notice.endorsements %}
+      <div>
+        <div style="font-weight:600">{{ e.full_name }}</div>
+        <div class="rule-ref">{{ e.designation.replace('_',' ').title() }} &middot; signed {{ e.endorsed_at[:10] }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="rule-ref mb-0" style="margin-top:10px">
+      {{ notice.endorsements | length }} of 2 required signatures recorded. The signed PDF is
+      the archival record of this notice.
+    </p>
+  </div>
+</div>
+{% endif %}
+
 {# ---- One-tap sharing toolkit (spec 5.4 with statutory references) ---- #}
 {% set reg_str = ' (Reg. No: ' ~ society.registration_number ~ ')' if society.registration_number else '' %}
 {% set share_text = '🏛️ ' ~ society.name ~ reg_str ~ '\n📜 Official Notice [HRRS Act, 2012 Sec. 10(2) & Rule 6]\n📌 ' ~ notice.title ~ '\n\n🔗 Read full notice: ' ~ request.url ~ '\n-- Governing Body (Sec. 34)' %}
@@ -35,6 +59,8 @@
       </a>
       <button class="btn" type="button" id="copy-summary" data-share-text="{{ share_text }}">Copy summary &amp; link</button>
       <button class="btn btn--ghost" type="button" onclick="window.print()">Print A4 poster</button>
+      <a class="btn btn--ghost" href="/notices/{{ notice.slug }}/pdf"
+         title="Letterheaded PDF with the office-bearer signature block">Download signed PDF</a>
     </div>
     <p class="rule-ref" style="margin-top:10px">
       The printed copy carries the statutory Society header (HRRS Act Sec. 10(2) &amp; Rule 6) and a version stamp

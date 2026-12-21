@@ -49,7 +49,8 @@ def portal_home(request: Request, principal: Principal = require_capability("vie
 
     notices = db.query_all(
         """SELECT * FROM announcements
-           WHERE is_public = 1 OR priority != 'GENERAL'
+           WHERE (is_public = 1 OR priority != 'GENERAL')
+             AND status = 'PUBLISHED'
            ORDER BY is_pinned DESC, published_at DESC LIMIT 6"""
     )
     for n in notices:
@@ -61,8 +62,12 @@ def portal_home(request: Request, principal: Principal = require_capability("vie
     )
     docs = db.query_all(
         """SELECT d.*, (SELECT MAX(version_number) FROM document_versions dv
-                        WHERE dv.document_id = d.id) AS ver
+                        WHERE dv.document_id = d.id) AS ver,
+                  cb.full_name AS chairman_signer, d.chairman_signed_at,
+                  sb.full_name AS secretary_signer, d.secretary_signed_at
            FROM documents d
+           LEFT JOIN users cb ON cb.id = d.chairman_signed_by
+           LEFT JOIN users sb ON sb.id = d.secretary_signed_by
            WHERE d.visibility IN ('PUBLIC','MEMBERS_ONLY')
            ORDER BY d.created_at DESC LIMIT 8"""
     )
@@ -224,8 +229,12 @@ def ticket_reopen(
 def my_documents(request: Request, principal: Principal = require_capability("download_documents")):
     docs = db.query_all(
         """SELECT d.*,
-                  (SELECT COUNT(*) FROM document_versions dv WHERE dv.document_id = d.id) AS versions
+                  (SELECT COUNT(*) FROM document_versions dv WHERE dv.document_id = d.id) AS versions,
+                  cb.full_name AS chairman_signer, d.chairman_signed_at,
+                  sb.full_name AS secretary_signer, d.secretary_signed_at
            FROM documents d
+           LEFT JOIN users cb ON cb.id = d.chairman_signed_by
+           LEFT JOIN users sb ON sb.id = d.secretary_signed_by
            WHERE d.visibility IN ('PUBLIC','MEMBERS_ONLY')
            ORDER BY d.doc_category, d.title"""
     )
@@ -248,12 +257,24 @@ def download_document(doc_id: str, principal: Principal = require_capability("do
     target_path = get_safe_upload_path(version["storage_path"])
     if not target_path:
         raise HTTPException(status_code=400, detail="Invalid document storage path.")
+    signatures = []
+    if doc["chairman_signed"] and doc["secretary_signed"]:
+        for role, by, at in (
+            ("Chairman", doc.get("chairman_signed_by"), doc.get("chairman_signed_at")),
+            ("Secretary", doc.get("secretary_signed_by"), doc.get("secretary_signed_at")),
+        ):
+            name = (db.scalar("SELECT full_name FROM users WHERE id = ?", (by,), default="")
+                    if by else "")
+            if name:
+                signatures.append({"name": name, "label": role,
+                                   "date": (at or "")[:10] or "date not on record"})
     ensure_pdf_file_exists(
         target_path,
         doc["title"],
         doc["doc_category"],
         version["version_number"],
         version["sha256_checksum"],
+        signatures=signatures,
     )
     download_name = f"{doc['doc_category'].lower()}_v{version['version_number']}.pdf"
     return FileResponse(target_path, media_type=version.get("mime_type") or "application/pdf", filename=download_name)

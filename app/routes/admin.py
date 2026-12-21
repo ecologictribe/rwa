@@ -17,7 +17,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from .. import audit, config, db, report_pdf, reports, security
+from .. import audit, config, db, notice_pdf, report_pdf, reports, security
 from ..render import flash, render
 from ..security import Principal, require_capability, require_roles
 from ..storage import (
@@ -381,8 +381,12 @@ def _tab_graph(request: Request, principal: Principal):
 def _tab_vault(request: Request, principal: Principal):
     docs = db.query_all(
         """SELECT d.*, u.full_name AS creator,
+                  cb.full_name AS chairman_signer, d.chairman_signed_at,
+                  sb.full_name AS secretary_signer, d.secretary_signed_at,
                   (SELECT COUNT(*) FROM document_versions dv WHERE dv.document_id = d.id) AS versions
            FROM documents d JOIN users u ON u.id = d.created_by
+           LEFT JOIN users cb ON cb.id = d.chairman_signed_by
+           LEFT JOIN users sb ON sb.id = d.secretary_signed_by
            ORDER BY d.created_at DESC"""
     )
     for d in docs:
@@ -1366,6 +1370,16 @@ def admission_photo_view(
 # Announcements (spec 5.4)
 # ---------------------------------------------------------------------------
 
+def _notice_endorsements(ann_id: str) -> list[dict]:
+    """Office-bearer signatures recorded against a notice, oldest first."""
+    return db.query_all(
+        """SELECT e.user_id, e.designation, e.endorsed_at, u.full_name
+           FROM notice_endorsements e JOIN users u ON u.id = e.user_id
+           WHERE e.announcement_id = ? ORDER BY e.endorsed_at""",
+        (ann_id,),
+    )
+
+
 @router.get("/announcements", response_class=HTMLResponse)
 def announcements_admin(request: Request, principal: Principal = require_capability("draft_announcement")):
     rows = db.query_all(
@@ -1373,6 +1387,10 @@ def announcements_admin(request: Request, principal: Principal = require_capabil
            JOIN users u ON u.id = a.published_by
            ORDER BY a.published_at DESC"""
     )
+    # Two-signature gate: attach the office-bearer endorsements per notice.
+    for r in rows:
+        r["endorsements"] = _notice_endorsements(r["id"])
+        r["endorse_count"] = len(r["endorsements"])
     return render(request, "admin/announcements.html", {"rows": rows})
 
 
@@ -1407,8 +1425,8 @@ def announcement_create(
     db.execute(
         """INSERT INTO announcements
            (id, society_id, slug, title, body_markdown, priority, is_public,
-            is_pinned, published_by, published_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            is_pinned, status, published_by, published_at)
+           VALUES (?,?,?,?,?,?,?,?, 'DRAFT', ?, ?)""",
         (
             ann_id,
             principal.society_id,
@@ -1424,7 +1442,7 @@ def announcement_create(
         ),
     )
     audit.log(
-        action="ANNOUNCEMENT_PUBLISH",
+        action="NOTICE_DRAFTED",
         rule_ref="HRRS_ACT_2012_SEC_10_2 | RULE_6_IDENTITY",
         entity_type="announcement",
         entity_id=ann_id,
@@ -1434,27 +1452,176 @@ def announcement_create(
         society_id=principal.society_id,
         ip_address=_ip(request),
     )
-    flash(request, "Announcement published.")
+    flash(request, "Notice saved as a draft. Two office-bearer signatures "
+                   "are required before it can be published.")
     return RedirectResponse(url="/admin/announcements", status_code=303)
 
 
-@router.post("/announcements/{ann_id}/delete")
-def announcement_delete(request: Request, ann_id: str,
-                        principal: Principal = require_capability("publish_announcement")):
+@router.post("/announcements/{ann_id}/endorse")
+def announcement_endorse(request: Request, ann_id: str,
+                         principal: Principal = require_capability("publish_announcement")):
+    """Office-bearer signature on a notice (one of the two required to publish)."""
     row = db.query_one("SELECT * FROM announcements WHERE id = ?", (ann_id,))
-    if row:
-        db.execute("DELETE FROM announcements WHERE id = ?", (ann_id,))
-        audit.log(
-            action="ANNOUNCEMENT_WITHDRAW",
-            rule_ref="HRRS_ACT_2012_SEC_10_2",
-            entity_type="announcement",
-            entity_id=ann_id,
-            diff={"title": {"old_value": row["title"], "new_value": None}},
-            actor_id=principal.id,
-            society_id=principal.society_id,
-            ip_address=_ip(request),
-        )
-        flash(request, "Announcement withdrawn.")
+    if not row:
+        flash(request, "Announcement not found.", kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    if row["status"] == "WITHDRAWN":
+        flash(request, "Withdrawn notices cannot be signed.", kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    seat = db.query_one(
+        """SELECT designation FROM committee_members
+           WHERE user_id = ? AND is_active = 1""",
+        (principal.id,),
+    )
+    if not seat:
+        flash(request, "Only Governing Body members may sign notices "
+                       "(issuance authority: HRRS Act Sec. 10(2) with Sec. 34).",
+              kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    already = db.query_one(
+        "SELECT id FROM notice_endorsements WHERE announcement_id = ? AND user_id = ?",
+        (ann_id, principal.id),
+    )
+    if already:
+        flash(request, "You have already signed this notice.")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    db.execute(
+        """INSERT INTO notice_endorsements
+           (id, announcement_id, user_id, designation, endorsed_at)
+           VALUES (?,?,?,?,?)""",
+        (db.new_id(), ann_id, principal.id, seat["designation"], db.utcnow()),
+    )
+    count = db.scalar(
+        "SELECT COUNT(*) FROM notice_endorsements WHERE announcement_id = ?",
+        (ann_id,), default=0,
+    )
+    audit.log(
+        action="NOTICE_ENDORSED",
+        rule_ref="HRRS_ACT_2012_SEC_10_2 | TWO_BEARER_ENDORSEMENT",
+        entity_type="announcement",
+        entity_id=ann_id,
+        diff={"endorsement": {"old_value": None,
+                              "new_value": f"{principal.name} ({seat['designation']})"}},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+    flash(request, f"Notice signed -- {count} of 2 required office-bearer signatures.")
+    return RedirectResponse(url="/admin/announcements", status_code=303)
+
+
+@router.post("/announcements/{ann_id}/publish")
+def announcement_publish(request: Request, ann_id: str,
+                         principal: Principal = require_capability("publish_announcement")):
+    """Publish a draft once two distinct office-bearers have signed it."""
+    row = db.query_one("SELECT * FROM announcements WHERE id = ?", (ann_id,))
+    if not row:
+        flash(request, "Announcement not found.", kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    if row["status"] == "PUBLISHED":
+        flash(request, "Notice is already published.")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    if row["status"] == "WITHDRAWN":
+        flash(request, "Withdrawn notices cannot be published.", kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    count = db.scalar(
+        "SELECT COUNT(*) FROM notice_endorsements WHERE announcement_id = ?",
+        (ann_id,), default=0,
+    )
+    if count < 2:
+        flash(request, "Two office-bearer signatures are required before "
+                       "publication (Sec. 10(2) issuance; two-bearer verification "
+                       "as under Rule 23).", kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    db.execute("UPDATE announcements SET status = 'PUBLISHED' WHERE id = ?", (ann_id,))
+    audit.log(
+        action="NOTICE_PUBLISHED",
+        rule_ref="HRRS_ACT_2012_SEC_10_2 | RULE_6_IDENTITY",
+        entity_type="announcement",
+        entity_id=ann_id,
+        diff={"status": {"old_value": "DRAFT", "new_value": "PUBLISHED"}},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+    flash(request, "Notice published.")
+    return RedirectResponse(url="/admin/announcements", status_code=303)
+
+
+@router.get("/announcements/{ann_id}/pdf")
+def announcement_pdf(request: Request, ann_id: str,
+                     principal: Principal = require_capability("draft_announcement")):
+    """Signed-record PDF of any notice (drafts show their signature status)."""
+    row = db.query_one("SELECT * FROM announcements WHERE id = ?", (ann_id,))
+    if not row:
+        flash(request, "Announcement not found.", kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    endorsements = _notice_endorsements(ann_id)
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    issuer = db.scalar("SELECT full_name FROM users WHERE id = ?",
+                       (row["published_by"],), default="")
+    pdf = notice_pdf.build_notice_pdf(row, society, endorsements, issuer=issuer)
+    audit.log(
+        action="NOTICE_PDF_EXPORTED",
+        rule_ref="HRRS_ACT_2012_SEC_10_2 | RULE_6_IDENTITY",
+        entity_type="announcement",
+        entity_id=ann_id,
+        diff={"status": {"old_value": None, "new_value": row["status"]},
+              "signatures": {"old_value": None, "new_value": len(endorsements)}},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+    filename = f"notice_{row['slug']}_{date.today().isoformat()}.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/announcements/{ann_id}/withdraw")
+def announcement_withdraw(request: Request, ann_id: str,
+                          withdraw_reason: str = Form(""),
+                          principal: Principal = require_capability("publish_announcement")):
+    """Withdraw a notice -- hidden everywhere public, retained forever.
+
+    Never a hard delete: disputes hinge on service proof, so the text,
+    signatures, reason, actor and timestamp all stay on record.
+    """
+    row = db.query_one("SELECT * FROM announcements WHERE id = ?", (ann_id,))
+    if not row:
+        flash(request, "Announcement not found.", kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    if row["status"] == "WITHDRAWN":
+        flash(request, "Notice is already withdrawn.")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    reason = withdraw_reason.strip()
+    if len(reason) < 3:
+        flash(request, "A written reason is required to withdraw a notice "
+                       "(withdrawals are permanent records, HRRS Sec. 10(2)).",
+              kind="error")
+        return RedirectResponse(url="/admin/announcements", status_code=303)
+    db.execute(
+        """UPDATE announcements
+           SET status = 'WITHDRAWN', withdrawn_at = ?, withdrawn_by = ?,
+               withdraw_reason = ?
+           WHERE id = ?""",
+        (db.utcnow(), principal.id, reason, ann_id),
+    )
+    audit.log(
+        action="NOTICE_WITHDRAWN",
+        rule_ref="HRRS_ACT_2012_SEC_10_2 | WITHDRAWAL_RECORD",
+        entity_type="announcement",
+        entity_id=ann_id,
+        diff={"status": {"old_value": row["status"], "new_value": "WITHDRAWN"},
+              "withdraw_reason": {"old_value": None, "new_value": reason}},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+    flash(request, "Notice withdrawn -- hidden from every public surface and "
+                   "retained in the permanent record.")
     return RedirectResponse(url="/admin/announcements", status_code=303)
 
 
@@ -1467,10 +1634,10 @@ def announcements_export_csv(principal: Principal = require_capability("draft_an
     )
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Title", "Slug", "Priority", "Public", "Pinned", "Published By", "Published At", "Body Markdown"])
+    writer.writerow(["Title", "Slug", "Priority", "Status", "Public", "Pinned", "Published By", "Published At", "Body Markdown"])
     for r in rows:
         writer.writerow([
-            r["title"], r["slug"], r["priority"],
+            r["title"], r["slug"], r["priority"], r["status"],
             "YES" if r["is_public"] else "NO",
             "YES" if r["is_pinned"] else "NO",
             r["publisher"], r["published_at"], r["body_markdown"]
@@ -1543,7 +1710,17 @@ def announcement_edit_submit(
             society_id=principal.society_id,
             ip_address=_ip(request),
         )
-        flash(request, "Notice updated successfully.")
+        # Signatures attested the previous text: any material change clears
+        # them, and a published notice returns to draft until re-signed.
+        db.execute("DELETE FROM notice_endorsements WHERE announcement_id = ?", (ann_id,))
+        if old["status"] == "PUBLISHED":
+            db.execute("UPDATE announcements SET status = 'DRAFT' WHERE id = ?", (ann_id,))
+            flash(request, "Notice updated -- returned to draft for re-signing "
+                           "(the signatures covered the previous text).")
+        elif old["status"] == "DRAFT":
+            flash(request, "Draft updated -- previous signatures, if any, were reset.")
+        else:
+            flash(request, "Withdrawn notice updated.")
     return RedirectResponse(url="/admin/announcements", status_code=303)
 
 
@@ -1966,8 +2143,12 @@ def initiative_progress(request: Request, init_id: str, completion_pct: int = Fo
 def vault(request: Request, principal: Principal = require_capability("upload_documents")):
     docs = db.query_all(
         """SELECT d.*, u.full_name AS creator,
+                  cb.full_name AS chairman_signer, d.chairman_signed_at,
+                  sb.full_name AS secretary_signer, d.secretary_signed_at,
                   (SELECT COUNT(*) FROM document_versions dv WHERE dv.document_id = d.id) AS versions
            FROM documents d JOIN users u ON u.id = d.created_by
+           LEFT JOIN users cb ON cb.id = d.chairman_signed_by
+           LEFT JOIN users sb ON sb.id = d.secretary_signed_by
            ORDER BY d.created_at DESC"""
     )
     for d in docs:
@@ -2081,9 +2262,19 @@ def vault_signoff(request: Request, doc_id: str, signer: str = Form(...),
             flash(request, "Rule 16: blocked -- Meeting lacked required statutory quorum.", kind="error")
             return RedirectResponse(url="/admin/vault", status_code=303)
     if signer == "chairman":
-        db.execute("UPDATE documents SET chairman_signed = 1 WHERE id = ?", (doc_id,))
+        db.execute(
+            """UPDATE documents
+               SET chairman_signed = 1, chairman_signed_by = ?, chairman_signed_at = ?
+               WHERE id = ?""",
+            (principal.id, db.utcnow(), doc_id),
+        )
     elif signer == "secretary":
-        db.execute("UPDATE documents SET secretary_signed = 1 WHERE id = ?", (doc_id,))
+        db.execute(
+            """UPDATE documents
+               SET secretary_signed = 1, secretary_signed_by = ?, secretary_signed_at = ?
+               WHERE id = ?""",
+            (principal.id, db.utcnow(), doc_id),
+        )
     else:
         flash(request, "Unknown signatory block.", kind="error")
         return RedirectResponse(url="/admin/vault", status_code=303)
@@ -2142,6 +2333,27 @@ def vault_confirm(request: Request, doc_id: str, confirm_date: str = Form(...),
     return RedirectResponse(url="/admin/vault", status_code=303)
 
 
+def _minutes_signatures(doc: dict) -> list[dict]:
+    """Sec. 37(2) dual sign-off identities for the signed-record PDF.
+
+    Empty until both sign-offs exist with identity on record (grandfathered
+    pre-K7 sign-offs render the plain placeholder rather than a bogus block).
+    """
+    if not (doc.get("chairman_signed") and doc.get("secretary_signed")):
+        return []
+    sigs = []
+    for role, by, at in (
+        ("Chairman", doc.get("chairman_signed_by"), doc.get("chairman_signed_at")),
+        ("Secretary", doc.get("secretary_signed_by"), doc.get("secretary_signed_at")),
+    ):
+        name = (db.scalar("SELECT full_name FROM users WHERE id = ?", (by,), default="")
+                if by else "")
+        if name:
+            sigs.append({"name": name, "label": role,
+                         "date": (at or "")[:10] or "date not on record"})
+    return sigs
+
+
 @router.get("/vault/{doc_id}/download")
 def vault_doc_download(
     request: Request,
@@ -2167,6 +2379,7 @@ def vault_doc_download(
         doc["doc_category"],
         version["version_number"],
         version["sha256_checksum"],
+        signatures=_minutes_signatures(doc),
     )
     filename = f"{doc['doc_category'].lower()}_v{version['version_number']}.pdf"
     return FileResponse(target_path, media_type=version.get("mime_type") or "application/pdf", filename=filename)
@@ -2198,6 +2411,7 @@ def vault_version_download(
         doc["doc_category"],
         version["version_number"],
         version["sha256_checksum"],
+        signatures=_minutes_signatures(doc),
     )
     filename = f"{doc['doc_category'].lower()}_v{version['version_number']}.pdf"
     return FileResponse(target_path, media_type=version.get("mime_type") or "application/pdf", filename=filename)
@@ -2214,9 +2428,19 @@ def document_dossier(
     principal: Principal = require_capability("view_dashboard"),
 ):
     """Full-page statutory inspection dossier for an archival document or MoM (Sec. 37)."""
-    doc = db.query_one("SELECT * FROM documents WHERE id = ?", (doc_id,))
+    doc = db.query_one(
+        """SELECT d.*, cb.full_name AS chairman_signer,
+                  sb.full_name AS secretary_signer
+           FROM documents d
+           LEFT JOIN users cb ON cb.id = d.chairman_signed_by
+           LEFT JOIN users sb ON sb.id = d.secretary_signed_by
+           WHERE d.id = ?""",
+        (doc_id,),
+    )
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
+    # Dual-signature status: drives the header pill and the sign-off buttons.
+    doc["pending_signoff"] = not (doc["chairman_signed"] and doc["secretary_signed"])
 
     society = db.query_one("SELECT * FROM societies LIMIT 1") or {}
     versions = db.query_all(

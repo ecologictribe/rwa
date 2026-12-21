@@ -271,6 +271,12 @@
           {% if d.secretary_signed %}[OK]{% else %}[DUE]{% endif %} Secretary
         </span>
       </div>
+      {% if d.chairman_signer or d.secretary_signer %}
+      <p class="rule-ref" style="margin-top:4px; margin-bottom:2px">
+        {% if d.chairman_signer %}{{ d.chairman_signer }} (Chairman){% if d.chairman_signed_at %}, {{ d.chairman_signed_at[:10] }}{% endif %}{% endif %}
+        {% if d.secretary_signer %}{% if d.chairman_signer %} &middot; {% endif %}{{ d.secretary_signer }} (Secretary){% if d.secretary_signed_at %}, {{ d.secretary_signed_at[:10] }}{% endif %}{% endif %}
+      </p>
+      {% endif %}
       <p class="rule-ref mb-0">Sec. 37 dual sign-off</p>
     </article>
     {% else %}

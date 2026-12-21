@@ -15,7 +15,7 @@ import markdown as md
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from .. import audit, config, db, security
+from .. import audit, config, db, notice_pdf, security
 from ..membership_form import build_blank_membership_form_pdf
 from ..render import flash, render
 from ..storage import is_at_least_21, term_progress
@@ -30,6 +30,16 @@ CATEGORY_LABELS = {
     "TENURE": "Tenure",
     "HONORARY": "Honorary",
 }
+
+
+def _notice_endorsements(ann_id: str) -> list[dict]:
+    """Office-bearer signatures recorded against a notice, oldest first."""
+    return db.query_all(
+        """SELECT e.designation, e.endorsed_at, u.full_name
+           FROM notice_endorsements e JOIN users u ON u.id = e.user_id
+           WHERE e.announcement_id = ? ORDER BY e.endorsed_at""",
+        (ann_id,),
+    )
 
 DESIGNATION_LABELS = {
     "PRESIDENT": "President",
@@ -95,9 +105,12 @@ def home(request: Request):
     society = db.query_one("SELECT * FROM societies LIMIT 1")
     today = date.today()
 
+    # Public home shows published-for-everyone notices only; pinning affects
+    # ordering, never the audience gate (a pinned members-only notice must not
+    # leak onto the open web).
     notices = db.query_all(
         """SELECT * FROM announcements
-           WHERE is_public = 1 OR is_pinned = 1
+           WHERE is_public = 1 AND status = 'PUBLISHED'
            ORDER BY is_pinned DESC, published_at DESC LIMIT 5"""
     )
     initiatives = db.query_all(
@@ -278,7 +291,7 @@ def governance(request: Request, filter: str = "all"):
         i["stage_index"] = ["PROPOSED", "APPROVED", "IN_PROGRESS", "COMPLETED"].index(i["status"])
 
     circulars = db.query_all(
-        """SELECT * FROM announcements WHERE is_public = 1
+        """SELECT * FROM announcements WHERE is_public = 1 AND status = 'PUBLISHED'
            ORDER BY published_at DESC LIMIT 6"""
     )
 
@@ -320,10 +333,12 @@ def notices(request: Request):
     rows = db.query_all(
         """SELECT a.*, u.full_name AS publisher
            FROM announcements a JOIN users u ON u.id = a.published_by
+           WHERE a.is_public = 1 AND a.status = 'PUBLISHED'
            ORDER BY a.is_pinned DESC, a.published_at DESC"""
     )
     for r in rows:
         r["body_html"] = md.markdown(r["body_markdown"], extensions=["tables", "fenced_code"])
+        r["endorsements"] = _notice_endorsements(r["id"])
     return render(request, "public/notices.html", {"notices": rows})
 
 
@@ -332,7 +347,7 @@ def notice_detail(request: Request, slug: str):
     row = db.query_one(
         """SELECT a.*, u.full_name AS publisher
            FROM announcements a JOIN users u ON u.id = a.published_by
-           WHERE a.slug = ?""",
+           WHERE a.slug = ? AND a.is_public = 1 AND a.status = 'PUBLISHED'""",
         (slug,),
     )
     if row is None:
@@ -344,7 +359,52 @@ def notice_detail(request: Request, slug: str):
             status_code=404,
         )
     row["body_html"] = md.markdown(row["body_markdown"], extensions=["tables", "fenced_code"])
+    row["endorsements"] = _notice_endorsements(row["id"])
     return render(request, "public/notice_detail.html", {"notice": row})
+
+
+@router.get("/notices/{slug}/pdf")
+def notice_detail_pdf(request: Request, slug: str):
+    """Signed-record PDF of a live public notice (the archival artifact)."""
+    row = db.query_one(
+        """SELECT a.*, u.full_name AS publisher
+           FROM announcements a JOIN users u ON u.id = a.published_by
+           WHERE a.slug = ? AND a.is_public = 1 AND a.status = 'PUBLISHED'""",
+        (slug,),
+    )
+    if row is None:
+        return render(
+            request,
+            "error.html",
+            {"error_code": "404", "error_title": "Notice not found",
+             "error_text": "This notice has been withdrawn or never existed."},
+            status_code=404,
+        )
+    endorsements = db.query_all(
+        """SELECT e.user_id, e.designation, e.endorsed_at, u.full_name
+           FROM notice_endorsements e JOIN users u ON u.id = e.user_id
+           WHERE e.announcement_id = ? ORDER BY e.endorsed_at""",
+        (row["id"],),
+    )
+    society = db.query_one("SELECT * FROM societies LIMIT 1")
+    pdf = notice_pdf.build_notice_pdf(row, society, endorsements,
+                                      issuer=row["publisher"])
+    audit.log(
+        action="NOTICE_PDF_EXPORTED",
+        rule_ref="HRRS_ACT_2012_SEC_10_2 | RULE_6_IDENTITY",
+        entity_type="announcement",
+        entity_id=row["id"],
+        diff={"status": {"old_value": None, "new_value": "PUBLIC_DOWNLOAD"},
+              "signatures": {"old_value": None, "new_value": len(endorsements)}},
+        society_id=row["society_id"],
+        ip_address=request.client.host if request.client else None,
+    )
+    filename = f"notice_{row['slug']}_{date.today().isoformat()}.pdf"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ---------------------------------------------------------------------------

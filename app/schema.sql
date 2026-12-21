@@ -149,6 +149,10 @@ CREATE TABLE IF NOT EXISTS documents (
     quorum_required          INTEGER,
     chairman_signed          INTEGER NOT NULL DEFAULT 0,  -- Sec. 37(2)
     secretary_signed         INTEGER NOT NULL DEFAULT 0,  -- Sec. 37(2)
+    chairman_signed_by       TEXT REFERENCES users(id),   -- Sec. 37(2) identity
+    chairman_signed_at       TEXT,
+    secretary_signed_by      TEXT REFERENCES users(id),
+    secretary_signed_at      TEXT,
     confirmed_in_next_meeting_date TEXT,                 -- Sec. 37(3)
     current_version_num      INTEGER NOT NULL DEFAULT 1,
     visibility               TEXT NOT NULL DEFAULT 'MEMBERS_ONLY'
@@ -188,11 +192,35 @@ CREATE TABLE IF NOT EXISTS announcements (
                        CHECK (priority IN ('URGENT','SHUTDOWN','AGM_NOTICE','GENERAL','EVENT')),
     is_public          INTEGER NOT NULL DEFAULT 0,
     is_pinned          INTEGER NOT NULL DEFAULT 0,
+    -- Lifecycle is orthogonal to the is_public audience switch:
+    -- DRAFT (admin only) -> PUBLISHED (visible per is_public) -> WITHDRAWN
+    -- (retained forever, hidden from every public surface; never deleted).
+    status             TEXT NOT NULL DEFAULT 'PUBLISHED'
+                       CHECK (status IN ('DRAFT','PUBLISHED','WITHDRAWN')),
+    withdrawn_at       TEXT,
+    withdrawn_by       TEXT REFERENCES users(id),
+    withdraw_reason    TEXT,
     attachment_doc_id  TEXT REFERENCES documents(id),
     published_by       TEXT NOT NULL REFERENCES users(id),
     published_at       TEXT NOT NULL,
     UNIQUE (society_id, slug)
 );
+
+-- 8a. Notice endorsements -- publication gate. A notice goes live only after
+-- two distinct office-bearers have signed it (policy rule modelled on the
+-- Rule 23 two-bearer verification; issuance authority HRRS Sec. 10(2)/Sec. 34).
+CREATE TABLE IF NOT EXISTS notice_endorsements (
+    id               TEXT PRIMARY KEY,
+    announcement_id  TEXT NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+    user_id          TEXT NOT NULL REFERENCES users(id),
+    designation      TEXT NOT NULL,
+    endorsed_at      TEXT NOT NULL,
+    UNIQUE (announcement_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_notice_endorsements_ann
+    ON notice_endorsements (announcement_id);
+CREATE INDEX IF NOT EXISTS idx_notice_endorsements_user
+    ON notice_endorsements (user_id);
 
 -- 9. Helpdesk / Complaint Tickets (zero billing)
 CREATE TABLE IF NOT EXISTS tickets (
@@ -466,6 +494,9 @@ CREATE INDEX IF NOT EXISTS idx_initiatives_society ON committee_initiatives(soci
 CREATE INDEX IF NOT EXISTS idx_initiatives_lead ON committee_initiatives(lead_committee_member_id);
 CREATE INDEX IF NOT EXISTS idx_documents_society ON documents(society_id);
 CREATE INDEX IF NOT EXISTS idx_documents_created_by ON documents(created_by);
+-- Signer-identity indexes live in db.py after the column migration: on an
+-- existing database executescript runs CREATE TABLE IF NOT EXISTS (a no-op)
+-- before the ALTERs, so an index on the new columns would fail here.
 CREATE INDEX IF NOT EXISTS idx_doc_versions_doc_num ON document_versions(document_id, version_number);
 CREATE INDEX IF NOT EXISTS idx_doc_versions_uploaded_by ON document_versions(uploaded_by);
 CREATE INDEX IF NOT EXISTS idx_doc_versions_approved_by ON document_versions(approved_by);

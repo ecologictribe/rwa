@@ -44,9 +44,11 @@
       {% endif %}
       <dt>Chairman</dt>
       <dd>{% if d.chairman_signed %}<span class="pill pill--ok">[OK] Signed</span>
+          {% if d.chairman_signer %}<div class="rule-ref" style="margin-top:2px">{{ d.chairman_signer }} &middot; {{ (d.chairman_signed_at or '')[:10] or 'date not on record' }}</div>{% endif %}
           {% else %}<span class="pill pill--due">[DUE] Pending</span>{% endif %}</dd>
       <dt>Secretary</dt>
       <dd>{% if d.secretary_signed %}<span class="pill pill--ok">[OK] Signed</span>
+          {% if d.secretary_signer %}<div class="rule-ref" style="margin-top:2px">{{ d.secretary_signer }} &middot; {{ (d.secretary_signed_at or '')[:10] or 'date not on record' }}</div>{% endif %}
           {% else %}<span class="pill pill--due">[DUE] Pending</span>{% endif %}</dd>
       {% if d.confirmed_in_next_meeting_date %}
       <dt>Confirmed</dt><dd class="mono">{{ d.confirmed_in_next_meeting_date }}</dd>

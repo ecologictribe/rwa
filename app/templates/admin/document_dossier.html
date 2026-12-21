@@ -97,6 +97,11 @@
           <dd>
             {% if doc.chairman_signed %}
             <span class="pill pill--ok">&#10003; Signed (Sec. 37(2))</span>
+            {% if doc.chairman_signer %}
+            <div class="rule-ref" style="margin-top:3px">
+              {{ doc.chairman_signer }} (Chairman) &middot; {{ (doc.chairman_signed_at or '')[:10] or 'date not on record' }}
+            </div>
+            {% endif %}
             {% else %}
             <span class="pill pill--due">Awaiting Chairman</span>
             {% endif %}
@@ -105,6 +110,11 @@
           <dd>
             {% if doc.secretary_signed %}
             <span class="pill pill--ok">&#10003; Signed (Sec. 37(2))</span>
+            {% if doc.secretary_signer %}
+            <div class="rule-ref" style="margin-top:3px">
+              {{ doc.secretary_signer }} (Secretary) &middot; {{ (doc.secretary_signed_at or '')[:10] or 'date not on record' }}
+            </div>
+            {% endif %}
             {% else %}
             <span class="pill pill--due">Awaiting Secretary</span>
             {% endif %}
@@ -122,13 +132,13 @@
         <div style="border-top:1px solid var(--border-soft); padding-top:12px; margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
           {% if not doc.chairman_signed %}
           <form method="post" action="/admin/vault/{{ doc.id }}/signoff">
-            <input type="hidden" name="role" value="CHAIRMAN">
+            <input type="hidden" name="signer" value="chairman">
             <button class="btn btn--sm btn--primary" type="submit">Sign as Chairman (Sec. 37)</button>
           </form>
           {% endif %}
           {% if not doc.secretary_signed %}
           <form method="post" action="/admin/vault/{{ doc.id }}/signoff">
-            <input type="hidden" name="role" value="SECRETARY">
+            <input type="hidden" name="signer" value="secretary">
             <button class="btn btn--sm btn--primary" type="submit">Sign as Secretary (Sec. 37)</button>
           </form>
           {% endif %}

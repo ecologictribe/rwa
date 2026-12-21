@@ -101,11 +101,32 @@ def init_db() -> None:
             ("form_x_applications", "photo_path", "TEXT"),
             ("audit_logs", "prev_hash", "TEXT"),
             ("audit_logs", "entry_hash", "TEXT"),
+            ("announcements", "status",
+             "TEXT NOT NULL DEFAULT 'PUBLISHED' "
+             "CHECK (status IN ('DRAFT','PUBLISHED','WITHDRAWN'))"),
+            ("announcements", "withdrawn_at", "TEXT"),
+            ("announcements", "withdrawn_by", "TEXT"),
+            ("announcements", "withdraw_reason", "TEXT"),
+            ("documents", "chairman_signed_by", "TEXT"),
+            ("documents", "chairman_signed_at", "TEXT"),
+            ("documents", "secretary_signed_by", "TEXT"),
+            ("documents", "secretary_signed_at", "TEXT"),
         ]:
             try:
                 existing_cols = [c[1] for c in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]
                 if col not in existing_cols:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {typ}")
+            except Exception:
+                pass
+        # Signer-identity FK indexes (must follow the ALTERs above: on an
+        # existing DB the schema script's CREATE TABLE IF NOT EXISTS is a
+        # no-op, so these columns only exist after the migration loop).
+        for idx, tbl, col in [
+            ("idx_documents_chairman_signer", "documents", "chairman_signed_by"),
+            ("idx_documents_secretary_signer", "documents", "secretary_signed_by"),
+        ]:
+            try:
+                conn.execute(f"CREATE INDEX IF NOT EXISTS {idx} ON {tbl}({col})")
             except Exception:
                 pass
         conn.execute("ANALYZE")

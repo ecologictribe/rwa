@@ -50,7 +50,10 @@ def health():
 @router.get("/api/notice/{slug}/share")
 def share_summary(request: Request, slug: str):
     """Pre-formatted WhatsApp / clipboard summary with statutory citations (HRRS Act Sec. 10(2) & Rule 6)."""
-    row = db.query_one("SELECT * FROM announcements WHERE slug = ?", (slug,))
+    row = db.query_one(
+        "SELECT * FROM announcements WHERE slug = ? AND is_public = 1 "
+        "AND status = 'PUBLISHED'", (slug,)
+    )
     if row is None:
         return JSONResponse({"ok": False}, status_code=404)
     base = str(request.base_url).rstrip("/")

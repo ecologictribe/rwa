@@ -392,6 +392,7 @@ def _annual(start: date, end: date, fy: str) -> dict:
     notices = db.query_all(
         """SELECT title, priority, published_at FROM announcements
            WHERE published_at >= ? AND published_at < ?
+             AND status = 'PUBLISHED'
            ORDER BY published_at DESC""",
         (s, e_excl),
     )

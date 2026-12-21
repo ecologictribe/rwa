@@ -37,6 +37,13 @@
         <a class="btn btn--sm" target="_blank" rel="noopener"
            href="https://wa.me/?text={{ share_msg|urlencode }}">WhatsApp</a>
       </div>
+      {% if n.endorsements %}
+      <p class="rule-ref" style="margin-top:8px; margin-bottom:0">
+        &#10004; Signed by
+        {% for e in n.endorsements %}{{ e.full_name }}{% if not loop.last %} &amp; {% endif %}{% endfor %}
+        ({{ n.endorsements | length }}/2 office-bearers)
+      </p>
+      {% endif %}
       <p class="rule-ref mb-0" style="margin-top:8px">Published by authority of {{ n.publisher }} (Sec. 34) &middot; {{ society.name }} (Sec. 10(2))</p>
     </div>
   </article>

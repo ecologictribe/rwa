@@ -11,6 +11,7 @@
       <h1 style="margin:0 0 6px 0">Publish &amp; Manage Notices</h1>
       <p class="muted mb-0" style="max-width:760px">
         Draft, preview and publish statutory notifications, civic updates and emergency alerts with full Markdown formatting and instant WhatsApp sharing.
+        Every notice must carry <strong>two Governing Body office-bearer signatures</strong> before it goes live.
       </p>
     </div>
     <div style="display:flex; align-items:center; gap:8px">
@@ -119,10 +120,10 @@
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; padding-top:12px; border-top:1px solid var(--border, #eee); flex-wrap:wrap; gap:10px">
         <button class="btn btn--primary" type="submit" style="padding:8px 20px; font-weight:600">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px; margin-right:4px"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-          Publish Notice
+          Save as Draft (2 signatures to publish)
         </button>
         <span class="rule-ref" style="font-size:11px">
-          Tamper-evident audit seal: <code style="font-size:10px">HRRS_ACT_2012_SEC_10_2</code>
+          Tamper-evident audit seal: <code style="font-size:10px">HRRS_ACT_2012_SEC_10_2</code> &middot; two-bearer signing gate
         </span>
       </div>
     </div>
@@ -132,7 +133,7 @@
   <section class="panel">
     <div class="panel__head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">
       <h2 style="margin:0; font-size:16px">
-        Published Records (<span x-text="filteredNotices.length"></span>/{{ rows | length }})
+        Notice Records (<span x-text="filteredNotices.length"></span>/{{ rows | length }})
       </h2>
       <div style="display:flex; align-items:center; gap:6px">
         <input type="text" x-model="searchQuery" placeholder="Filter by title/author..." 
@@ -163,6 +164,7 @@
               <th style="min-width:240px">Notice Title</th>
               <th>Priority</th>
               <th>Visibility</th>
+              <th>Status / Signatures</th>
               <th style="white-space:nowrap">Date</th>
               <th style="text-align:right">Actions</th>
             </tr>
@@ -171,7 +173,7 @@
             <template x-for="n in filteredNotices" :key="n.id">
               <tr>
                 <td data-label="Title">
-                  <a :href="'/notices/' + n.slug" style="font-weight:600; text-decoration:none" x-text="n.title"></a>
+                  <a :href="n.status === 'PUBLISHED' ? '/notices/' + n.slug : '#'" style="font-weight:600; text-decoration:none" x-text="n.title"></a>
                   <div class="rule-ref" style="margin-top:2px; font-size:11px">
                     Published by <strong x-text="n.publisher || 'Governing Body'"></strong>
                   </div>
@@ -190,10 +192,31 @@
                     <span class="pill pill--due" style="display:inline-block; margin-top:2px">Pinned</span>
                   </template>
                 </td>
+                <td data-label="Status">
+                  <span class="pill"
+                        :class="n.status === 'PUBLISHED' ? 'pill--ok' : (n.status === 'DRAFT' ? 'pill--due' : 'pill--muted')"
+                        x-text="n.status === 'PUBLISHED' ? '[OK] Published' : (n.status === 'DRAFT' ? '[DRAFT]' : '[WITHDRAWN]')"></span>
+                  <div class="rule-ref" style="margin-top:2px; font-size:11px"
+                       :title="(n.endorsements || []).map(e => e.full_name + ' (' + e.designation + ')').join(', ')"
+                       x-text="'Signatures ' + (n.endorse_count || 0) + '/2'"></div>
+                </td>
                 <td data-label="Date" class="mono small" style="white-space:nowrap" x-text="n.published_at.substring(0, 10)"></td>
                 <td data-label="Actions" style="text-align:right">
                   <div class="btn-group" style="justify-content:flex-end; gap:4px">
+                    <a class="btn btn--sm" :href="'/admin/announcements/' + n.id + '/pdf'" style="padding:2px 8px; font-size:12px" title="Download signed-record PDF">PDF</a>
                     <a class="btn btn--sm" :href="'/admin/announcements/' + n.id + '/edit'" style="padding:2px 8px; font-size:12px">Edit</a>
+                    <template x-if="n.status === 'DRAFT'">
+                      <form method="post" :action="'/admin/announcements/' + n.id + '/endorse'" style="display:inline">
+                        <button type="submit" class="btn btn--sm" style="padding:2px 8px; font-size:12px"
+                                title="Sign as a Governing Body office-bearer">Sign</button>
+                      </form>
+                    </template>
+                    <template x-if="n.status === 'DRAFT'">
+                      <form method="post" :action="'/admin/announcements/' + n.id + '/publish'" style="display:inline">
+                        <button type="submit" class="btn btn--sm btn--primary" style="padding:2px 8px; font-size:12px"
+                                title="Publish once two office-bearers have signed">Publish</button>
+                      </form>
+                    </template>
                     <button type="button" class="btn btn--sm btn--danger" style="padding:2px 8px; font-size:12px"
                             @click="confirmWithdraw(n)">Withdraw</button>
                   </div>
@@ -201,8 +224,8 @@
               </tr>
             </template>
             <tr x-show="filteredNotices.length === 0">
-              <td colspan="5" style="text-align:center; padding:24px" class="muted">
-                No published notices match the current search or filters.
+              <td colspan="6" style="text-align:center; padding:24px" class="muted">
+                No notices match the current search or filters.
               </td>
             </tr>
           </tbody>
@@ -223,16 +246,23 @@
       </div>
       <div class="panel__body" style="padding:16px">
         <p style="margin:0 0 12px 0; font-size:14px">
-          Are you sure you want to withdraw the following public announcement?
+          Withdraw the following notice from every public surface?
         </p>
         <div style="background:rgba(0,0,0,0.03); padding:10px 12px; border-radius:4px; border-left:3px solid #c00; margin-bottom:14px">
           <strong x-text="withdrawingNotice?.title"></strong>
           <div class="rule-ref" style="margin-top:4px">Dated: <span x-text="withdrawingNotice?.published_at?.substring(0,10)"></span></div>
         </div>
-        <p class="small muted" style="margin-bottom:16px">
-          This notice will be removed from the public board and archived in the immutable audit log under HRRS Sec. 10(2).
+        <p class="small muted" style="margin-bottom:12px">
+          Hidden from the public board, member portal and share links &mdash; but
+          <strong>never deleted</strong>: text, signatures, reason and audit trail stay on
+          record under HRRS Sec. 10(2).
         </p>
-        <form :action="'/admin/announcements/' + withdrawingNotice?.id + '/delete'" method="post">
+        <form :action="'/admin/announcements/' + withdrawingNotice?.id + '/withdraw'" method="post">
+          <div class="field" style="margin-bottom:14px">
+            <label for="withdraw_reason" style="font-weight:600">Reason for withdrawal <span class="required">*</span></label>
+            <textarea id="withdraw_reason" name="withdraw_reason" required rows="2"
+                      placeholder="Why is this notice being withdrawn? Stored permanently."></textarea>
+          </div>
           <div style="display:flex; justify-content:flex-end; gap:8px">
             <button type="button" class="btn" @click="withdrawingNotice = null">Cancel</button>
             <button type="submit" class="btn btn--danger">Confirm Withdrawal</button>

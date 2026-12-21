@@ -21,6 +21,7 @@ from .routes.auth import _safe_next
 from .storage import (
     calculate_statutory_quorum,
     compute_taleb_diagnostics,
+    get_safe_upload_path,
     is_at_least_21,
     term_progress,
 )
@@ -77,12 +78,39 @@ def main() -> int:
         check("GET /nonexistent-xyz", client.get("/nonexistent-xyz"), 404)
 
         # ---------------- Notice sharing & statutory citations ----------------
-        first_slug = db.scalar("SELECT slug FROM announcements WHERE is_public = 1 LIMIT 1", default="")
+        first_slug = db.scalar(
+            "SELECT slug FROM announcements WHERE is_public = 1 "
+            "AND status = 'PUBLISHED' LIMIT 1", default="")
         if first_slug:
             r = client.get(f"/api/notice/{first_slug}/share")
             check("Notice share API has statutory citation", r, 200, "Sec. 10(2) & Rule 6")
             r = client.get(f"/notices/{first_slug}")
             check("Notice detail has statutory citation", r, 200, "Sec. 10(2)")
+
+        # Members-only notice (is_public = 0, pinned) must never reach the
+        # open web: public board, detail page, share API and public home all
+        # gate on is_public -- pinning only orders, it does not publish (K1).
+        _soc = db.scalar("SELECT id FROM societies LIMIT 1", default="")
+        _issuer = db.scalar("SELECT id FROM users WHERE role = 'SUPER_ADMIN' LIMIT 1", default="")
+        if _soc and _issuer:
+            db.execute(
+                """INSERT OR IGNORE INTO announcements
+                   (id, society_id, slug, title, body_markdown, priority,
+                    is_public, is_pinned, published_by, published_at)
+                   VALUES (?, ?, ?, ?, ?, 'GENERAL', 0, 1, ?, datetime('now'))""",
+                ("ann-k1-private", _soc, "k1-private-notice",
+                 "K1 Private Members Notice", "Members-only body text.", _issuer),
+            )
+            check("Members-only notice hidden from public board",
+                  client.get("/notices"), 200,
+                  must_not_contain="K1 Private Members Notice")
+            check("Members-only notice detail is 404",
+                  client.get("/notices/k1-private-notice"), 404)
+            check("Members-only notice share API is 404",
+                  client.get("/api/notice/k1-private-notice/share"), 404)
+            check("Members-only pinned notice hidden from public home",
+                  client.get("/"), 200,
+                  must_not_contain="K1 Private Members Notice")
 
         # ---------------- Form-X validation (sec 3.1) ----------------
         # Under-21 applicant must be rejected with Sec. 16(i).
@@ -266,6 +294,507 @@ def main() -> int:
                 follow_redirects=False,
             )
             check("POST /admin/announcements/{id}/edit", r, 303)
+
+        # ---------------- Two-signatory notice endorsement gate (K3) --------
+        # A new notice lands as DRAFT and stays off every public surface until
+        # two distinct Governing Body office-bearers have signed it.
+        k3_title = f"K3 Gate Notice {db.new_id()[:6]}"
+        r = client.post(
+            "/admin/announcements",
+            data={"title": k3_title,
+                  "body_markdown": "Body of the K3 two-signature gate notice.",
+                  "priority": "GENERAL", "is_public": "on", "is_pinned": ""},
+            follow_redirects=False,
+        )
+        check("POST /admin/announcements creates a notice", r, 303)
+        k3 = db.query_one("SELECT * FROM announcements WHERE title = ? "
+                          "ORDER BY published_at DESC LIMIT 1", (k3_title,))
+        assert k3 is not None and k3["status"] == "DRAFT", "new notice must start as DRAFT"
+        check("Draft notice hidden from public board", client.get("/notices"), 200,
+              must_not_contain=k3_title)
+        check("Draft notice detail is 404", client.get(f"/notices/{k3['slug']}"), 404)
+
+        # Publish must be blocked below two signatures.
+        r = client.post(f"/admin/announcements/{k3['id']}/publish",
+                        follow_redirects=True)
+        check("Publish blocked with zero signatures", r, 200,
+              must_contain="Two office-bearer signatures are required")
+        assert db.scalar("SELECT status FROM announcements WHERE id = ?",
+                         (k3["id"],)) == "DRAFT", \
+            "publish with 0 signatures must leave the notice in DRAFT"
+
+        # First signature (President) is accepted but not sufficient.
+        r = client.post(f"/admin/announcements/{k3['id']}/endorse",
+                        follow_redirects=False)
+        check("First office-bearer endorsement accepted", r, 303)
+        n_end = db.scalar("SELECT COUNT(*) FROM notice_endorsements WHERE announcement_id = ?",
+                          (k3["id"],))
+        assert n_end == 1, f"expected 1 endorsement, got {n_end}"
+        r = client.post(f"/admin/announcements/{k3['id']}/endorse",
+                        follow_redirects=True)
+        check("Duplicate endorsement is not counted twice", r, 200,
+              must_contain="already signed")
+        assert db.scalar("SELECT COUNT(*) FROM notice_endorsements WHERE announcement_id = ?",
+                         (k3["id"],)) == 1, "duplicate endorsement must not create a row"
+
+        r = client.post(f"/admin/announcements/{k3['id']}/publish",
+                        follow_redirects=True)
+        check("Publish blocked at one signature", r, 200,
+              must_contain="Two office-bearer signatures are required")
+        assert db.scalar("SELECT status FROM announcements WHERE id = ?",
+                         (k3["id"],)) == "DRAFT", \
+            "publish with 1 signature must leave the notice in DRAFT"
+
+        # Second distinct office-bearer (General Secretary) completes the pair.
+        with TestClient(app) as client2:
+            r = client2.post("/login",
+                             data={"email": "puneet.arora@aanchalvihar.org",
+                                   "password": "Welcome@123", "next": "/admin"},
+                             follow_redirects=False)
+            check("Second office-bearer login", r, 303)
+            r = client2.post(f"/admin/announcements/{k3['id']}/endorse",
+                             follow_redirects=False)
+            check("Second office-bearer endorsement accepted", r, 303)
+        n_end = db.scalar("SELECT COUNT(*) FROM notice_endorsements WHERE announcement_id = ?",
+                          (k3["id"],))
+        assert n_end == 2, f"expected 2 endorsements, got {n_end}"
+
+        r = client.post(f"/admin/announcements/{k3['id']}/publish",
+                        follow_redirects=True)
+        check("Publish succeeds with two signatures", r, 200, must_contain="Notice published")
+        assert db.scalar("SELECT status FROM announcements WHERE id = ?",
+                         (k3["id"],)) == "PUBLISHED"
+        check("Published notice reaches the public board", client.get("/notices"), 200,
+              must_contain=k3_title)
+        check("Published notice detail is live", client.get(f"/notices/{k3['slug']}"), 200,
+              "Sec. 10(2)")
+
+        # Capability and non-office-bearer denials.
+        with TestClient(app) as client3:
+            r = client3.post("/login",
+                             data={"email": "clerk@greenwoodrwa.in",
+                                   "password": "Welcome@123", "next": "/admin"},
+                             follow_redirects=False)
+            check("Data Operator login", r, 303)
+            r = client3.post(f"/admin/announcements/{k3['id']}/endorse",
+                             follow_redirects=False)
+            check("DATA_OPERATOR cannot endorse notices", r, 403)
+            r = client3.post("/admin/announcements",
+                             data={"title": "Clerk draft attempt",
+                                   "body_markdown": "Attempted by a data operator.",
+                                   "priority": "GENERAL"},
+                             follow_redirects=False)
+            check("DATA_OPERATOR cannot create notices", r, 403)
+        with TestClient(app) as client4:
+            r = client4.post("/login",
+                             data={"email": "admin@greenwoodrwa.in",
+                                   "password": "Welcome@123", "next": "/admin"},
+                             follow_redirects=False)
+            check("Super admin (non-office-bearer) login", r, 303)
+            r = client4.post(f"/admin/announcements/{k3['id']}/endorse",
+                             follow_redirects=True)
+            check("Non-office-bearer endorsement rejected", r, 200,
+                  must_contain="Only Governing Body members may sign")
+            assert db.scalar("SELECT COUNT(*) FROM notice_endorsements WHERE announcement_id = ?",
+                             (k3["id"],)) == 2, "rejected endorsement must not persist"
+        with TestClient(app) as client5:
+            r = client5.post("/login",
+                             data={"email": "resident-0@greenwoodrwa.in",
+                                   "password": "Welcome@123", "next": "/portal"},
+                             follow_redirects=False)
+            check("Member login for notice gate", r, 303)
+            r = client5.post(f"/admin/announcements/{k3['id']}/endorse",
+                             follow_redirects=False)
+            check("Member cannot endorse notices", r, 403)
+            r = client5.post("/admin/announcements",
+                             data={"title": "Member draft attempt",
+                                   "body_markdown": "Attempted by a plain member.",
+                                   "priority": "GENERAL"},
+                             follow_redirects=False)
+            check("Member cannot create notices", r, 403)
+
+        # The whole lifecycle must be in the tamper-evident audit chain.
+        k3_actions = {a["action"] for a in db.query_all(
+            "SELECT action FROM audit_logs WHERE entity_type = 'announcement' AND entity_id = ?",
+            (k3["id"],))}
+        assert {"NOTICE_DRAFTED", "NOTICE_ENDORSED", "NOTICE_PUBLISHED"} <= k3_actions, \
+            f"missing audit actions: {k3_actions}"
+
+        # ---------------- Signed notice PDF (K4) ---------------------------
+        # Admin export of the published notice: letterhead + both signatures.
+        r = client.get(f"/admin/announcements/{k3['id']}/pdf")
+        check("Admin signed-notice PDF downloads", r, 200)
+        assert r.headers.get("content-type", "").startswith("application/pdf")
+        assert "attachment" in r.headers.get("content-disposition", "")
+        assert r.content.startswith(b"%PDF-1.4")
+        assert k3_title.encode() in r.content              # the notice title
+        assert b"Sh. Kiran Nath" in r.content              # endorser 1
+        assert b"Puneet Arora" in r.content                # endorser 2
+        assert b"Rule 6" in r.content                      # statutory footer
+
+        # Public signed-record endpoint for the live notice.
+        r = client.get(f"/notices/{k3['slug']}/pdf")
+        check("Public signed-notice PDF downloads", r, 200)
+        assert r.headers.get("content-type", "").startswith("application/pdf")
+        assert r.content.startswith(b"%PDF-1.4")
+        assert k3_title.encode() in r.content
+
+        # A draft has no public PDF, and its admin PDF states the signature gap.
+        k4_title = f"K4 Draft PDF {db.new_id()[:6]}"
+        r = client.post(
+            "/admin/announcements",
+            data={"title": k4_title,
+                  "body_markdown": "Draft body for the K4 public PDF test.",
+                  "priority": "GENERAL", "is_public": "on"},
+            follow_redirects=False,
+        )
+        check("K4 draft notice created", r, 303)
+        k4d = db.query_one("SELECT * FROM announcements WHERE title = ? "
+                           "ORDER BY published_at DESC LIMIT 1", (k4_title,))
+        assert k4d is not None and k4d["status"] == "DRAFT"
+        check("Draft notice public PDF is 404",
+              client.get(f"/notices/{k4d['slug']}/pdf"), 404)
+        r = client.get(f"/admin/announcements/{k4d['id']}/pdf")
+        check("Admin draft PDF shows signature status", r, 200,
+              must_contain=None)
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"Awaiting signatures" in r.content
+
+        # Members cannot pull admin notice PDFs.
+        with TestClient(app) as client6:
+            r = client6.post("/login",
+                             data={"email": "resident-0@greenwoodrwa.in",
+                                   "password": "Welcome@123", "next": "/portal"},
+                             follow_redirects=False)
+            check("Member login for notice PDF", r, 303)
+            r = client6.get(f"/admin/announcements/{k3['id']}/pdf")
+            check("Member blocked from admin notice PDF", r, 403)
+
+        # Both PDF exports must be audit-logged.
+        n_pdf_audits = db.scalar(
+            "SELECT COUNT(*) FROM audit_logs WHERE action = 'NOTICE_PDF_EXPORTED' "
+            "AND entity_id = ?", (k3["id"],))
+        assert n_pdf_audits >= 2, \
+            f"expected >=2 NOTICE_PDF_EXPORTED entries, got {n_pdf_audits}"
+
+        # ---------------- Withdraw workflow, never deletion (K5) -----------
+        # The legacy hard-delete route must be gone.
+        r = client.post(f"/admin/announcements/{k3['id']}/delete",
+                        follow_redirects=False)
+        check("Legacy hard-delete route is retired", r, 404)
+
+        # A written reason is mandatory.
+        r = client.post(f"/admin/announcements/{k3['id']}/withdraw",
+                        data={"withdraw_reason": ""},
+                        follow_redirects=True)
+        check("Withdrawal without a reason is blocked", r, 200,
+              must_contain="written reason is required")
+        assert db.scalar("SELECT status FROM announcements WHERE id = ?",
+                         (k3["id"],)) == "PUBLISHED", \
+            "blocked withdrawal must not change the status"
+
+        # With a reason: status flips, actor/time/reason all retained.
+        r = client.post(f"/admin/announcements/{k3['id']}/withdraw",
+                        data={"withdraw_reason": "Superseded by corrected notice."},
+                        follow_redirects=True)
+        check("Withdrawal with reason succeeds", r, 200,
+              must_contain="Notice withdrawn")
+        k3w = db.query_one("SELECT * FROM announcements WHERE id = ?", (k3["id"],))
+        assert k3w["status"] == "WITHDRAWN", "status must flip to WITHDRAWN"
+        assert k3w["withdraw_reason"] == "Superseded by corrected notice.", \
+            "reason must be persisted on the row"
+        assert k3w["withdrawn_by"], "withdrawal must record the actor"
+        assert k3w["withdrawn_at"], "withdrawal must record the timestamp"
+
+        # Public surfaces drop it; the admin record keeps it.
+        check("Withdrawn notice detail is 404",
+              client.get(f"/notices/{k3['slug']}"), 404)
+        check("Withdrawn notice public PDF is 404",
+              client.get(f"/notices/{k3['slug']}/pdf"), 404)
+        check("Withdrawn notice leaves the public board", client.get("/notices"), 200,
+              must_not_contain=k3_title)
+        check("Withdrawn notice leaves the share API",
+              client.get(f"/api/notice/{k3['slug']}/share"), 404)
+        check("Admin record retains the withdrawn notice",
+              client.get("/admin/announcements"), 200, must_contain=k3_title)
+        with TestClient(app) as client7:
+            r = client7.post("/login",
+                             data={"email": "resident-0@greenwoodrwa.in",
+                                   "password": "Welcome@123", "next": "/portal"},
+                             follow_redirects=False)
+            check("Member login for withdrawn notice", r, 303)
+            r = client7.get("/portal")
+            check("Withdrawn notice hidden from member portal", r, 200,
+                  must_not_contain=k3_title)
+
+        # The reason must live in the tamper-evident audit chain too.
+        w_audits = db.query_all(
+            "SELECT diff_payload FROM audit_logs WHERE action = 'NOTICE_WITHDRAWN' "
+            "AND entity_id = ?", (k3["id"],))
+        assert w_audits and "Superseded by corrected notice." in w_audits[0]["diff_payload"], \
+            "withdrawal reason must be recorded in the audit chain"
+
+        # ---------------- Public signature block + signed PDF (K6) ---------
+        k6_title = f"K6 Signed Notice {db.new_id()[:6]}"
+        r = client.post(
+            "/admin/announcements",
+            data={"title": k6_title,
+                  "body_markdown": "K6 body: a signed notice on the public board.",
+                  "priority": "GENERAL", "is_public": "on"},
+            follow_redirects=False,
+        )
+        check("K6 notice drafted", r, 303)
+        k6 = db.query_one("SELECT * FROM announcements WHERE title = ? "
+                          "ORDER BY published_at DESC LIMIT 1", (k6_title,))
+        assert k6 is not None and k6["status"] == "DRAFT"
+        client.post(f"/admin/announcements/{k6['id']}/endorse", follow_redirects=False)
+        with TestClient(app) as client8:
+            client8.post("/login",
+                         data={"email": "puneet.arora@aanchalvihar.org",
+                               "password": "Welcome@123", "next": "/admin"},
+                         follow_redirects=False)
+            client8.post(f"/admin/announcements/{k6['id']}/endorse",
+                         follow_redirects=False)
+        assert db.scalar("SELECT COUNT(*) FROM notice_endorsements WHERE announcement_id = ?",
+                         (k6["id"],)) == 2, "K6 fixture needs two signatures"
+        r = client.post(f"/admin/announcements/{k6['id']}/publish",
+                        follow_redirects=True)
+        check("K6 notice published", r, 200, must_contain="Notice published")
+
+        # Public detail names both signers with designation and sign date.
+        r = client.get(f"/notices/{k6['slug']}")
+        check("Public detail shows the signature block", r, 200,
+              must_contain="Signed by the elected body")
+        assert "Sh. Kiran Nath" in r.text, "first endorser must be named publicly"
+        assert "Puneet Arora" in r.text, "second endorser must be named publicly"
+        assert "General Secretary" in r.text, "designation must be shown"
+        assert f"/notices/{k6['slug']}/pdf" in r.text, "signed-PDF link must be offered"
+        check("Signed PDF downloads from the public page",
+              client.get(f"/notices/{k6['slug']}/pdf"), 200)
+
+        # List card carries the signature line.
+        r = client.get("/notices")
+        check("Notice list shows the signature line", r, 200,
+              must_contain="office-bearers")
+        assert k6_title in r.text
+
+        # Grandfathered (pre-gate, zero-signature) notices must not show an
+        # empty signature block -- target one explicitly rather than trusting
+        # the slug picker, which may surface an endorsed fixture.
+        legacy_slug = db.scalar(
+            "SELECT slug FROM announcements WHERE is_public = 1 "
+            "AND status = 'PUBLISHED' AND id NOT IN "
+            "(SELECT announcement_id FROM notice_endorsements) LIMIT 1",
+            default="")
+        if legacy_slug:
+            r = client.get(f"/notices/{legacy_slug}")
+            check("Grandfathered notice has no empty signature block", r, 200,
+                  must_not_contain="Signed by the elected body")
+
+        # Leave the board as we found it: withdraw the K6 fixture.
+        r = client.post(f"/admin/announcements/{k6['id']}/withdraw",
+                        data={"withdraw_reason": "K6 test fixture cleanup."},
+                        follow_redirects=True)
+        check("K6 fixture withdrawn", r, 200, must_contain="Notice withdrawn")
+
+        # ---------------- Document dossier sign-off defects (K8) -----------
+        # Pre-existing bugs: the dossier never computed pending_signoff (so the
+        # sign buttons never rendered and the header falsely read "Dual Signed"),
+        # and the buttons posted role= while the route reads signer: (422).
+        k8_doc_id = db.new_id()
+        k8_soc = db.scalar("SELECT id FROM societies LIMIT 1")
+        k8_creator = db.scalar(
+            "SELECT id FROM users WHERE email = 'puneet.arora@aanchalvihar.org'",
+            default=None) or db.scalar("SELECT id FROM users LIMIT 1")
+        db.execute(
+            """INSERT INTO documents
+               (id, society_id, doc_category, title, meeting_date, quorum_present,
+                quorum_required, chairman_signed, secretary_signed, current_version_num,
+                visibility, created_by, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (k8_doc_id, k8_soc, "MOM_GB", "K8 Dossier Signoff Test", "2026-03-10",
+             6, 4, 0, 0, 1, "MEMBERS_ONLY", k8_creator, db.utcnow()),
+        )
+        r = client.get(f"/admin/vault/{k8_doc_id}")
+        check("Dossier renders with pending sign-off", r, 200,
+              must_contain="Signoff Pending")
+        assert "Sign as Chairman (Sec. 37)" in r.text, \
+            "dossier must render the Chairman sign button when unsigned"
+        assert "Sign as Secretary (Sec. 37)" in r.text, \
+            "dossier must render the Secretary sign button when unsigned"
+
+        # The corrected form field (signer=) is accepted end-to-end.
+        r = client.post(f"/admin/vault/{k8_doc_id}/signoff",
+                        data={"signer": "chairman"}, follow_redirects=False)
+        check("Dossier Chairman sign-off succeeds", r, 303)
+        assert db.scalar("SELECT chairman_signed FROM documents WHERE id = ?",
+                         (k8_doc_id,)) == 1
+        r = client.get(f"/admin/vault/{k8_doc_id}")
+        check("Chairman button hidden after signing", r, 200,
+              must_not_contain="Sign as Chairman")
+        assert "Sign as Secretary (Sec. 37)" in r.text
+
+        r = client.post(f"/admin/vault/{k8_doc_id}/signoff",
+                        data={"signer": "secretary"}, follow_redirects=False)
+        check("Dossier Secretary sign-off succeeds", r, 303)
+        assert db.scalar("SELECT secretary_signed FROM documents WHERE id = ?",
+                         (k8_doc_id,)) == 1
+        r = client.get(f"/admin/vault/{k8_doc_id}")
+        check("Dual-signed dossier shows the OK pill", r, 200,
+              must_contain="Dual Signed (Sec. 37)")
+        assert "Sign as Chairman" not in r.text and "Sign as Secretary" not in r.text, \
+            "no sign buttons once dual-signed"
+
+        # ---------------- Signer identity + timestamps on minutes (K7) ------
+        k7 = db.query_one("SELECT * FROM documents WHERE id = ?", (k8_doc_id,))
+        assert k7["chairman_signed_by"] and k7["chairman_signed_at"], \
+            "chairman sign-off must record who signed and when"
+        assert k7["secretary_signed_by"] and k7["secretary_signed_at"], \
+            "secretary sign-off must record who signed and when"
+        k7_name = db.scalar("SELECT full_name FROM users WHERE id = ?",
+                            (k7["chairman_signed_by"],), default="")
+        assert k7_name, "signer must resolve to a real user"
+
+        # Dossier shows "name (Chairman) - date".
+        r = client.get(f"/admin/vault/{k8_doc_id}")
+        check("Dossier shows signer identity", r, 200,
+              must_contain=f"{k7_name} (Chairman)")
+        assert f"{k7_name} (Secretary)" in r.text or \
+            db.scalar("SELECT full_name FROM users WHERE id = ?",
+                      (k7["secretary_signed_by"],), default="") in r.text
+
+        # Vault list carries the same identity.
+        r = client.get("/admin/vault")
+        check("Vault list shows signer identity", r, 200, must_contain=k7_name)
+
+        # Member-facing surfaces show identity too.
+        with TestClient(app) as client9:
+            r = client9.post("/login",
+                             data={"email": "resident-0@greenwoodrwa.in",
+                                   "password": "Welcome@123", "next": "/portal"},
+                             follow_redirects=False)
+            check("Member login for signer identity", r, 303)
+            r = client9.get("/portal/documents")
+            check("Portal documents show signer identity", r, 200,
+                  must_contain=k7_name)
+            r = client9.get("/portal")
+            check("Portal home shows signer identity", r, 200,
+                  must_contain=f"{k7_name} (Chairman)")
+
+        # Grandfathered sign-offs (signed before K7, no identity on record)
+        # must still render without a bogus name line.
+        k7_legacy = db.scalar(
+            "SELECT id FROM documents WHERE chairman_signed = 1 "
+            "AND chairman_signed_by IS NULL LIMIT 1", default="")
+        if k7_legacy:
+            r = client.get(f"/admin/vault/{k7_legacy}")
+            check("Grandfathered sign-off renders without identity", r, 200)
+
+        # ---------------- Signed minutes PDF (K9) --------------------------
+        # Unsigned minutes download the plain placeholder; once dual-signed
+        # the same download carries the Sec. 37(2) signature block.
+        k9_doc_id = db.new_id()
+        k9_path = get_safe_upload_path("uploads/k9mom_v1.pdf")
+        if k9_path and k9_path.exists():
+            k9_path.unlink()
+        db.execute(
+            """INSERT INTO documents
+               (id, society_id, doc_category, title, meeting_date, quorum_present,
+                quorum_required, chairman_signed, secretary_signed, current_version_num,
+                visibility, created_by, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (k9_doc_id, k8_soc, "MOM_GB", "K9 Signed Minutes Test", "2026-04-10",
+             6, 4, 0, 0, 1, "MEMBERS_ONLY", k8_creator, db.utcnow()),
+        )
+        db.execute(
+            """INSERT INTO document_versions
+               (id, document_id, version_number, storage_path, mime_type,
+                file_size_bytes, sha256_checksum, change_summary,
+                approval_status, uploaded_by, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (db.new_id(), k9_doc_id, 1, "uploads/k9mom_v1.pdf", "application/pdf",
+             1024, "ab" * 32, "Initial archival upload.", "APPROVED",
+             k8_creator, db.utcnow()),
+        )
+        r = client.get(f"/admin/vault/{k9_doc_id}/download")
+        check("Unsigned minutes PDF downloads", r, 200)
+        assert r.content.startswith(b"%PDF-"), "download must be a PDF"
+        assert b"Signature block" not in r.content, \
+            "unsigned placeholder must not claim signatures"
+
+        # Dual sign-off flips the same file into the signed record.
+        r = client.post(f"/admin/vault/{k9_doc_id}/signoff",
+                        data={"signer": "chairman"}, follow_redirects=False)
+        check("K9 Chairman sign-off", r, 303)
+        r = client.post(f"/admin/vault/{k9_doc_id}/signoff",
+                        data={"signer": "secretary"}, follow_redirects=False)
+        check("K9 Secretary sign-off", r, 303)
+        k9 = db.query_one("SELECT * FROM documents WHERE id = ?", (k9_doc_id,))
+        assert k9["chairman_signed"] and k9["secretary_signed"]
+        k9_chairman = db.scalar("SELECT full_name FROM users WHERE id = ?",
+                                (k9["chairman_signed_by"],), default="")
+        k9_secretary = db.scalar("SELECT full_name FROM users WHERE id = ?",
+                                 (k9["secretary_signed_by"],), default="")
+
+        r = client.get(f"/admin/vault/{k9_doc_id}/download")
+        check("Dual-signed minutes PDF downloads", r, 200)
+        assert r.content.startswith(b"%PDF-")
+        # NB: the PDF escapes parens, so match paren-free substrings.
+        assert b"Signature block" in r.content and b"dual sign-off" in r.content, \
+            "signed minutes must carry the signature block"
+        assert k9_chairman.encode("latin1", "replace") in r.content, \
+            "chairman identity must be in the PDF"
+        assert k9_secretary.encode("latin1", "replace") in r.content, \
+            "secretary identity must be in the PDF"
+        assert b"Chairman - signed 20" in r.content, "chairman sign date required"
+        assert b"Secretary - signed 20" in r.content, "secretary sign date required"
+
+        # Members pull the same signed record from the portal.
+        with TestClient(app) as client10:
+            r = client10.post("/login",
+                              data={"email": "resident-0@greenwoodrwa.in",
+                                    "password": "Welcome@123", "next": "/portal"},
+                              follow_redirects=False)
+            check("Member login for signed minutes", r, 303)
+            r = client10.get(f"/portal/documents/{k9_doc_id}/download")
+            check("Member signed-minutes PDF carries signatures", r, 200)
+            assert b"Signature block" in r.content and b"dual sign-off" in r.content
+
+        # Uploaded archival files (no synthesis marker) are never rewritten,
+        # whatever the signature state becomes.
+        k9_up_id = db.new_id()
+        k9_up_path = get_safe_upload_path("uploads/k9upload_v1.pdf")
+        assert k9_up_path is not None
+        k9_up_path.parent.mkdir(parents=True, exist_ok=True)
+        uploaded_bytes = b"%PDF-1.4\nuploaded archival scan stand-in\n%%EOF\n"
+        k9_up_path.write_bytes(uploaded_bytes)
+        db.execute(
+            """INSERT INTO documents
+               (id, society_id, doc_category, title, meeting_date, quorum_present,
+                quorum_required, chairman_signed, secretary_signed, current_version_num,
+                visibility, created_by, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (k9_up_id, k8_soc, "MOM_GB", "K9 Uploaded Record Test", "2026-04-11",
+             6, 4, 0, 0, 1, "MEMBERS_ONLY", k8_creator, db.utcnow()),
+        )
+        db.execute(
+            """INSERT INTO document_versions
+               (id, document_id, version_number, storage_path, mime_type,
+                file_size_bytes, sha256_checksum, change_summary,
+                approval_status, uploaded_by, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (db.new_id(), k9_up_id, 1, "uploads/k9upload_v1.pdf", "application/pdf",
+             len(uploaded_bytes), "cd" * 32, "Uploaded scan.", "APPROVED",
+             k8_creator, db.utcnow()),
+        )
+        client.post(f"/admin/vault/{k9_up_id}/signoff",
+                    data={"signer": "chairman"}, follow_redirects=False)
+        client.post(f"/admin/vault/{k9_up_id}/signoff",
+                    data={"signer": "secretary"}, follow_redirects=False)
+        r = client.get(f"/admin/vault/{k9_up_id}/download")
+        check("Uploaded record downloads after sign-off", r, 200)
+        assert k9_up_path.read_bytes() == uploaded_bytes, \
+            "uploaded archival file must never be rewritten"
 
         # ---------------- Statutory Real CSV Exports ----------------
         check("GET /admin/exports/form-xii/csv", client.get("/admin/exports/form-xii/csv"), 200, "FORM-XII: REGISTER OF MEMBERS")
