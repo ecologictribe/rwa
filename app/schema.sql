@@ -222,6 +222,35 @@ CREATE INDEX IF NOT EXISTS idx_notice_endorsements_ann
 CREATE INDEX IF NOT EXISTS idx_notice_endorsements_user
     ON notice_endorsements (user_id);
 
+-- 8b. Annual membership-change resolution (Form-XV). HRRS Sec. 18(3)-(4) +
+-- Rule 13: every financial year the Society files an updated list of members
+-- with the District Registrar, separately showing inclusions and deletions;
+-- Sec. 50(1)(i) requires President + Secretary certification; Rule 24(2)
+-- sets the deadline (FY close + 60 days, or AGM + 30 days, whichever earlier).
+-- One row per FY. The change lists are snapshotted as JSON on generate and
+-- frozen at ADOPTED so later register edits never rewrite a filed return.
+CREATE TABLE IF NOT EXISTS membership_change_resolutions (
+    id                     TEXT PRIMARY KEY,
+    society_id             TEXT NOT NULL REFERENCES societies(id) ON DELETE CASCADE,
+    fy                     TEXT NOT NULL,          -- 'YYYY-YY' (Apr-Mar)
+    resolution_no          TEXT,                   -- GB-RES-YYYY-n
+    -- DRAFT (regenerable) -> ADOPTED (2 sign-offs, snapshot frozen) -> FILED
+    status                 TEXT NOT NULL DEFAULT 'DRAFT'
+                           CHECK (status IN ('DRAFT','ADOPTED','FILED')),
+    snapshot_json          TEXT NOT NULL,          -- frozen Form-XV change sets
+    president_signed_by    TEXT REFERENCES users(id),
+    president_signed_at    TEXT,
+    secretary_signed_by    TEXT REFERENCES users(id),
+    secretary_signed_at    TEXT,
+    adopted_at             TEXT,
+    filed_at               TEXT,
+    filing_mode            TEXT CHECK (filing_mode IN ('PHYSICAL','ELECTRONIC')),
+    filing_ack             TEXT,                   -- acknowledgment / serial no.
+    created_by             TEXT NOT NULL REFERENCES users(id),
+    created_at             TEXT NOT NULL,
+    UNIQUE (society_id, fy)
+);
+
 -- 9. Helpdesk / Complaint Tickets (zero billing)
 CREATE TABLE IF NOT EXISTS tickets (
     id                     TEXT PRIMARY KEY,
@@ -514,6 +543,20 @@ CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status, created_at DESC
 CREATE INDEX IF NOT EXISTS idx_form_x_society ON form_x_applications(society_id);
 CREATE INDEX IF NOT EXISTS idx_form_x_reviewed_by ON form_x_applications(reviewed_by);
 CREATE INDEX IF NOT EXISTS idx_form_x_status ON form_x_applications(status, created_at DESC);
+-- Membership-change resolutions: table + indexes are both created in this
+-- script, so on existing databases the index follows CREATE TABLE IF NOT
+-- EXISTS and is safe here (unlike the signer columns, which are ALTERed
+-- after executescript and therefore indexed in db.py).
+CREATE INDEX IF NOT EXISTS idx_membership_resolutions_society
+    ON membership_change_resolutions(society_id);
+CREATE INDEX IF NOT EXISTS idx_membership_resolutions_status
+    ON membership_change_resolutions(status, fy DESC);
+CREATE INDEX IF NOT EXISTS idx_membership_resolutions_created_by
+    ON membership_change_resolutions(created_by);
+CREATE INDEX IF NOT EXISTS idx_membership_resolutions_president
+    ON membership_change_resolutions(president_signed_by);
+CREATE INDEX IF NOT EXISTS idx_membership_resolutions_secretary
+    ON membership_change_resolutions(secretary_signed_by);
 
 -- 16. Verified Local Service Providers & Resident Reviews Directory
 CREATE TABLE IF NOT EXISTS service_providers (

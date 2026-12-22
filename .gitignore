@@ -13,6 +13,10 @@ data/
 *.db-wal
 *.db-shm
 
+# User-provided local materials (Aadhaar scans, banners, member docs) --
+# personal data that must never be committed
+assests/
+
 # One-off probes & scratch artifacts (per global rules)
 .quarantine/
 

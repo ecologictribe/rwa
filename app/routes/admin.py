@@ -17,7 +17,8 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from .. import audit, config, db, notice_pdf, report_pdf, reports, security
+from .. import (audit, config, db, membership_resolution, notice_pdf,
+                report_pdf, reports, resolution_pdf, security)
 from ..render import flash, render
 from ..security import Principal, require_capability, require_roles
 from ..storage import (
@@ -2550,40 +2551,70 @@ def export_form_xii_csv(principal: Principal = require_capability("export_regist
 
 
 @router.get("/exports/form-xv/csv")
-def export_form_xv_csv(principal: Principal = require_capability("export_registers")):
+def export_form_xv_csv(
+    request: Request,
+    fy: str = "",
+    principal: Principal = require_capability("export_registers"),
+):
+    """Form-XV annual inclusion/deletion return (Sec. 18(3)-(4) & Rule 13).
+
+    FY-bounded via ``membership_resolution.build_change_sets`` — the previous
+    implementation used the calendar year for inclusions and returned every
+    cessation ever recorded.
+    """
+    change = membership_resolution.build_change_sets(fy)
     society = db.query_one("SELECT * FROM societies LIMIT 1") or {}
-    curr_year = str(date.today().year)
-    inclusions = db.query_all(
-        """SELECT u.*, un.canonical_code FROM users u
-           LEFT JOIN units un ON un.id = u.unit_id
-           WHERE u.role != 'SUPER_ADMIN' AND substr(u.admission_date,1,4) = ?
-           ORDER BY u.admission_date""",
-        (curr_year,),
-    )
-    deletions = db.query_all(
-        """SELECT u.*, un.canonical_code FROM users u
-           LEFT JOIN units un ON un.id = u.unit_id
-           WHERE u.role != 'SUPER_ADMIN' AND u.cessation_date IS NOT NULL
-           ORDER BY u.cessation_date DESC"""
-    )
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["# FORM-XV: ANNUAL INCLUSION AND DELETION RETURN (Section 18(3)-(4) & Rule 13)"])
-    writer.writerow([f"# Society: {society.get('name', 'RWA')} | Financial Year: {curr_year} | Exported: {date.today().isoformat()}"])
+    writer.writerow([
+        f"# Society: {society.get('name', 'RWA')} | Financial Year: {change['fy']} "
+        f"({change['fy_label']}) | Filing deadline: {change['due_date']} (Rule 24(2)) "
+        f"| Exported: {date.today().isoformat()}"
+    ])
     writer.writerow([])
-    writer.writerow(["SECTION A: INCLUSIONS (New Admissions)"])
-    writer.writerow(["Sl No", "Member Serial No", "Full Name", "Unit", "Category", "Date of Admission", "Status"])
-    for idx, m in enumerate(inclusions, 1):
-        writer.writerow([idx, m["member_serial_no"] or "", m["full_name"], m["canonical_code"] or "", m["membership_category"] or "", m["admission_date"] or "", m["account_status"]])
+    writer.writerow(["SECTION A: REGISTER AS AT START OF YEAR (previous year ending March)"])
+    writer.writerow(["Sl No", "Membership No", "Name of the Member",
+                     "Full address of the member", "Occupation", "Date of enrollment"])
+    for idx, m in enumerate(change["continuing"], 1):
+        writer.writerow([idx, m["serial"], m["name"], m["address"],
+                         m["occupation"], m["enrollment_date"]])
     writer.writerow([])
-    writer.writerow(["SECTION B: DELETIONS (Cessations / Resignations)"])
-    writer.writerow(["Sl No", "Member Serial No", "Full Name", "Unit", "Category", "Date of Cessation", "Reason for Cessation"])
-    for idx, m in enumerate(deletions, 1):
-        writer.writerow([idx, m["member_serial_no"] or "", m["full_name"], m["canonical_code"] or "", m["membership_category"] or "", m["cessation_date"] or "", m["cessation_reason"] or "Resigned"])
+    writer.writerow(["SECTION B: MEMBERS WHO CEASED DURING THE YEAR "
+                     "(Death / Resignation / Removal)"])
+    writer.writerow(["Sl No", "Membership No", "Name of the Member",
+                     "Date of Cessation", "Reasons for cessation",
+                     "Remarks, if removed"])
+    for idx, m in enumerate(change["ceased"], 1):
+        writer.writerow([idx, m["serial"], m["name"], m["cessation_date"],
+                         m["reason"], m["remark"]])
     writer.writerow([])
+    writer.writerow(["SECTION C: PERSONS ADMITTED AS NEW MEMBERS DURING THE YEAR"])
+    writer.writerow(["Sl No", "Membership No", "Name of the Member", "Date of Birth",
+                     "Date of admission", "Occupation", "Full address of the member"])
+    for idx, m in enumerate(change["admitted"], 1):
+        writer.writerow([idx, m["serial"], m["name"], m["date_of_birth"],
+                         m["admission_date"], m["occupation"], m["address"]])
+    writer.writerow([])
+    for warning in change["warnings"]:
+        writer.writerow([f"# DATA QUALITY: {warning}"])
+    writer.writerow(["# RULE 18(4) CERTIFICATION: the authorised officer certifies that the "
+                     "inclusions/deletions above are as per the Act, rules and bye-laws."])
     writer.writerow(["# RULE 23 VERIFICATION: Endorsed under Rule 23 by two Governing Body office-bearers."])
 
-    filename = f"form_xv_annual_return_{date.today().isoformat()}.csv"
+    audit.log(
+        action="FORM_XV_CSV_EXPORTED",
+        rule_ref="HRRS_ACT_2012_SEC_18_3 | RULE_13_FORM_XV",
+        entity_type="membership_change",
+        entity_id=change["fy"],
+        diff={"fy": change["fy"], "counts": change["counts"],
+              "warnings": len(change["warnings"])},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+
+    filename = f"form_xv_annual_return_{change['fy']}_{date.today().isoformat()}.csv"
     return Response(
         content="\ufeff" + output.getvalue(),
         media_type="text/csv; charset=utf-8",
@@ -2707,6 +2738,378 @@ def export_report_pdf(
         headers={"Content-Disposition": f'attachment; filename="{filename}"',
                  "Cache-Control": "no-cache"},
     )
+
+
+# ---------------------------------------------------------------------------
+# Annual membership-change resolution (Form-XV, Sec. 18(3)-(4) / Rule 13 /
+# Rule 24(2)) -- the governing-body resolution adopting the updated member
+# list (inclusions + deletions) for filing with the District Registrar.
+# ---------------------------------------------------------------------------
+
+def _next_resolution_no(society_id: str, fy: str) -> str:
+    """``GB-RES-<filing-year>-<n>`` — one sequence per filing calendar year."""
+    _, end = reports.fy_bounds(fy)
+    n = db.scalar(
+        """SELECT COUNT(*) FROM membership_change_resolutions
+           WHERE society_id = ? AND substr(fy, 6, 2) = ?""",
+        (society_id, str(end.year % 100).zfill(2)),
+        default=0,
+    )
+    return f"GB-RES-{end.year}-{n + 1}"
+
+
+@router.get("/membership-resolution", response_class=HTMLResponse)
+def membership_resolution_index(
+    request: Request,
+    principal: Principal = require_capability("export_registers"),
+):
+    fy = reports.current_fy()
+    rows = db.query_all(
+        """SELECT r.*, u1.full_name AS president_name,
+                  u2.full_name AS secretary_name
+           FROM membership_change_resolutions r
+           LEFT JOIN users u1 ON u1.id = r.president_signed_by
+           LEFT JOIN users u2 ON u2.id = r.secretary_signed_by
+           ORDER BY r.fy DESC"""
+    )
+    resolutions = []
+    for row in rows:
+        snap = db.from_json(row["snapshot_json"], default={}) or {}
+        due = membership_resolution.due_date(row["fy"])
+        resolutions.append({
+            **dict(row),
+            "counts": snap.get("counts", {}),
+            "due_date": due.isoformat(),
+            "days_left": (due - date.today()).days,
+        })
+    preview = membership_resolution.build_change_sets(fy)
+    current_due = membership_resolution.due_date(fy)
+    return render(
+        request,
+        "admin/membership_resolution.html",
+        {
+            "fy_options": [fy] + [reports.offset_fy(fy, -i) for i in (1, 2, 3)],
+            "resolutions": resolutions,
+            "preview": preview,
+            "current_due": current_due.isoformat(),
+            "days_left": (current_due - date.today()).days,
+        },
+    )
+
+
+@router.post("/membership-resolution/generate")
+def membership_resolution_generate(
+    request: Request,
+    fy: str = Form(""),
+    principal: Principal = require_capability("export_registers"),
+):
+    """Create or refresh the DRAFT snapshot for a financial year.
+
+    Strict validation: ``reports.parse_fy`` silently falls back to the current
+    FY for junk input, which would let a typo generate the wrong year's return.
+    Once ADOPTED the snapshot is frozen — later register edits must never
+    rewrite an adopted/filed government return.
+    """
+    value = (fy or "").strip()
+    try:
+        reports.fy_bounds(value)
+    except (ValueError, TypeError):
+        flash(request,
+              f"Invalid financial year: {value or '(empty)'} — expected "
+              "YYYY-YY (e.g. 2026-27).", kind="error")
+        return RedirectResponse(url="/admin/membership-resolution",
+                                status_code=303)
+
+    existing = db.query_one(
+        """SELECT * FROM membership_change_resolutions
+           WHERE society_id = ? AND fy = ?""",
+        (principal.society_id, value),
+    )
+    if existing and existing["status"] != "DRAFT":
+        flash(request,
+              f"The {value} resolution is {existing['status']} — its snapshot "
+              "is frozen; regeneration is blocked.", kind="error")
+        return RedirectResponse(url="/admin/membership-resolution",
+                                status_code=303)
+
+    change = membership_resolution.build_change_sets(value)
+    counts = change["counts"]
+    refreshed = existing is not None
+    if existing:
+        res_id, res_no = existing["id"], existing["resolution_no"]
+        db.execute(
+            "UPDATE membership_change_resolutions SET snapshot_json = ? WHERE id = ?",
+            (db.to_json(change), res_id),
+        )
+    else:
+        res_id = db.new_id()
+        res_no = _next_resolution_no(principal.society_id, value)
+        db.execute(
+            """INSERT INTO membership_change_resolutions
+               (id, society_id, fy, resolution_no, status, snapshot_json,
+                created_by, created_at)
+               VALUES (?,?,?,?, 'DRAFT', ?,?,?)""",
+            (res_id, principal.society_id, value, res_no,
+             db.to_json(change), principal.id, db.utcnow()),
+        )
+
+    audit.log(
+        action="MEMBERSHIP_RESOLUTION_GENERATED",
+        rule_ref="HRRS_ACT_2012_SEC_18_3 | RULE_13_FORM_XV",
+        entity_type="membership_change_resolution",
+        entity_id=res_id,
+        diff={"fy": value, "resolution_no": res_no, "counts": counts,
+              "refreshed": refreshed,
+              "warnings": len(change["warnings"])},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+    verb = "refreshed" if refreshed else "generated"
+    flash(request,
+          f"{value} resolution {res_no} {verb}: {counts['continuing']} "
+          f"continuing, {counts['admitted']} admitted, "
+          f"{counts['ceased']} ceased.")
+    return RedirectResponse(url="/admin/membership-resolution",
+                            status_code=303)
+
+
+@router.get("/membership-resolution/{res_id}", response_class=HTMLResponse)
+def membership_resolution_detail(
+    request: Request,
+    res_id: str,
+    principal: Principal = require_capability("export_registers"),
+):
+    """Form-XV detail view: header fields, Tables A/B/C, certification,
+    sign-off buttons per unsigned role, filing form once ADOPTED."""
+    row = db.query_one(
+        """SELECT r.*, u1.full_name AS president_name,
+                  u2.full_name AS secretary_name
+           FROM membership_change_resolutions r
+           LEFT JOIN users u1 ON u1.id = r.president_signed_by
+           LEFT JOIN users u2 ON u2.id = r.secretary_signed_by
+           WHERE r.id = ?""",
+        (res_id,),
+    )
+    if not row:
+        raise HTTPException(404, "Resolution not found.")
+    resolution = dict(row)
+    snapshot = db.from_json(resolution["snapshot_json"], default={}) or {}
+    due = membership_resolution.due_date(resolution["fy"])
+    society = db.query_one("SELECT * FROM societies LIMIT 1") or {}
+    config_json = db.from_json(society.get("config"), default={}) or {}
+    return render(
+        request,
+        "admin/membership_resolution_detail.html",
+        {
+            "r": resolution,
+            "snapshot": snapshot,
+            "clauses": membership_resolution.resolution_clauses(resolution,
+                                                               snapshot),
+            "due_date": due.isoformat(),
+            "days_left": (due - date.today()).days,
+            "fy_end_year": int(resolution["fy"][:4]) + 1,
+            "max_members": config_json.get("max_members") or "As per Bye-laws",
+            "counts": snapshot.get("counts", {}),
+        },
+    )
+
+
+@router.post("/membership-resolution/{res_id}/signoff")
+def membership_resolution_signoff(
+    request: Request,
+    res_id: str,
+    signer: str = Form(...),
+    principal: Principal = require_capability("sign_mom"),
+):
+    """Sec. 50(1)(i): President + Secretary certification of the Form-XV list.
+
+    First signature is recorded against the resolution; the second adopts it
+    (ADOPTED) and freezes the snapshot — from then on regeneration is blocked
+    in ``membership_resolution_generate`` so a filed return can never be
+    rewritten by later register edits.
+    """
+    detail = f"/admin/membership-resolution/{res_id}"
+    row = db.query_one(
+        "SELECT * FROM membership_change_resolutions WHERE id = ?", (res_id,)
+    )
+    if row is None:
+        raise HTTPException(404, "Resolution not found.")
+    if signer not in ("president", "secretary"):
+        flash(request, "Unknown signatory block.", kind="error")
+        return RedirectResponse(url=detail, status_code=303)
+    if row["status"] != "DRAFT":
+        flash(request,
+              f"The {row['fy']} resolution is {row['status']} — its snapshot "
+              "is frozen; further sign-off is blocked.", kind="error")
+        return RedirectResponse(url=detail, status_code=303)
+    if row[f"{signer}_signed_by"]:
+        flash(request,
+              f"Already signed by the {signer.title()} on "
+              f"{row[f'{signer}_signed_at'][:10]}.", kind="error")
+        return RedirectResponse(url=detail, status_code=303)
+
+    now = db.utcnow()
+    db.execute(
+        f"""UPDATE membership_change_resolutions
+            SET {signer}_signed_by = ?, {signer}_signed_at = ?
+            WHERE id = ?""",
+        (principal.id, now, res_id),
+    )
+    audit.log(
+        action="MEMBERSHIP_RESOLUTION_SIGNED",
+        rule_ref="HRRS_ACT_2012_SEC_50_1_i | RULE_13_FORM_XV",
+        entity_type="membership_change_resolution",
+        entity_id=res_id,
+        diff={"signer": signer, "signed_by": principal.id, "signed_at": now},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+
+    # Second signature adopts the resolution and freezes the snapshot.
+    after = db.query_one(
+        "SELECT * FROM membership_change_resolutions WHERE id = ?", (res_id,)
+    )
+    if after and after["president_signed_by"] and after["secretary_signed_by"]:
+        db.execute(
+            """UPDATE membership_change_resolutions
+               SET status = 'ADOPTED', adopted_at = ? WHERE id = ?""",
+            (now, res_id),
+        )
+        audit.log(
+            action="MEMBERSHIP_RESOLUTION_ADOPTED",
+            rule_ref="HRRS_ACT_2012_SEC_18_3 | SEC_50_1_i | RULE_24_2",
+            entity_type="membership_change_resolution",
+            entity_id=res_id,
+            diff={"fy": after["fy"], "resolution_no": after["resolution_no"],
+                  "adopted_at": now, "snapshot_frozen": True},
+            actor_id=principal.id,
+            society_id=principal.society_id,
+            ip_address=_ip(request),
+        )
+        flash(request,
+              f"{after['resolution_no']} adopted — both signatures recorded "
+              "(Sec. 50(1)(i)); the snapshot is now frozen.")
+    else:
+        flash(request,
+              f"{signer.title()} sign-off recorded — awaiting the second "
+              "signature to adopt.")
+    return RedirectResponse(url=detail, status_code=303)
+
+
+def _load_resolution(res_id: str) -> dict | None:
+    row = db.query_one(
+        """SELECT r.*, u1.full_name AS president_name,
+                  u2.full_name AS secretary_name
+           FROM membership_change_resolutions r
+           LEFT JOIN users u1 ON u1.id = r.president_signed_by
+           LEFT JOIN users u2 ON u2.id = r.secretary_signed_by
+           WHERE r.id = ?""",
+        (res_id,),
+    )
+    return dict(row) if row else None
+
+
+@router.get("/membership-resolution/{res_id}/pdf")
+def membership_resolution_pdf(
+    request: Request,
+    res_id: str,
+    principal: Principal = require_capability("export_registers"),
+):
+    """Download the resolution + Form-XV as a letterheaded A4 PDF.
+
+    DRAFTs render with the awaiting-signature block (preview); ADOPTED/FILED
+    render with the certified identities. Every download is audited.
+    """
+    row = _load_resolution(res_id)
+    if row is None:
+        raise HTTPException(404, "Resolution not found.")
+    snapshot = db.from_json(row["snapshot_json"], default={}) or {}
+    society = db.query_one("SELECT * FROM societies LIMIT 1") or {}
+    config_json = db.from_json(society.get("config"), default={}) or {}
+    row["due_date"] = membership_resolution.due_date(row["fy"]).isoformat()
+    clauses = membership_resolution.resolution_clauses(row, snapshot)
+    pdf = resolution_pdf.build_resolution_pdf(
+        row, snapshot, clauses, society,
+        config_json.get("max_members") or "As per Bye-laws",
+    )
+
+    audit.log(
+        action="MEMBERSHIP_RESOLUTION_PDF_EXPORTED",
+        rule_ref="HRRS_ACT_2012_SEC_18_3 | RULE_13_FORM_XV",
+        entity_type="membership_change_resolution",
+        entity_id=res_id,
+        diff={"fy": row["fy"], "resolution_no": row["resolution_no"],
+              "status": row["status"], "bytes": len(pdf)},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+    filename = (f"form_xv_resolution_{row['fy']}_"
+                f"{(row['resolution_no'] or 'DRAFT').lower()}.pdf")
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                 "Cache-Control": "no-cache"},
+    )
+
+
+@router.post("/membership-resolution/{res_id}/file")
+def membership_resolution_file(
+    request: Request,
+    res_id: str,
+    filing_mode: str = Form(...),
+    filing_ack: str = Form(""),
+    principal: Principal = require_capability("export_registers"),
+):
+    """Record the filing with the District Registrar (Sec. 18(3)).
+
+    Only an ADOPTED resolution can be filed — the two signatures are the
+    Sec. 50(1)(i) precondition, and filing closes the Rule 24(2) clock.
+    """
+    detail = f"/admin/membership-resolution/{res_id}"
+    row = _load_resolution(res_id)
+    if row is None:
+        raise HTTPException(404, "Resolution not found.")
+    if row["status"] != "ADOPTED":
+        flash(request,
+              f"The {row['fy']} resolution is {row['status']} — only an "
+              "ADOPTED resolution (both signatures, Sec. 50(1)(i)) can be "
+              "filed.", kind="error")
+        return RedirectResponse(url=detail, status_code=303)
+    mode = (filing_mode or "").strip().upper()
+    if mode not in ("PHYSICAL", "ELECTRONIC"):
+        flash(request,
+              "Mode of filing must be PHYSICAL or ELECTRONIC (Sec. 18(3)).",
+              kind="error")
+        return RedirectResponse(url=detail, status_code=303)
+
+    now = db.utcnow()
+    ack = (filing_ack or "").strip() or None
+    db.execute(
+        """UPDATE membership_change_resolutions
+           SET status = 'FILED', filed_at = ?, filing_mode = ?,
+               filing_ack = ?
+           WHERE id = ?""",
+        (now, mode, ack, res_id),
+    )
+    audit.log(
+        action="MEMBERSHIP_RESOLUTION_FILED",
+        rule_ref="HRRS_ACT_2012_SEC_18_3 | RULE_24_2 | APPENDIX_1_SR_9",
+        entity_type="membership_change_resolution",
+        entity_id=res_id,
+        diff={"fy": row["fy"], "resolution_no": row["resolution_no"],
+              "filing_mode": mode, "filing_ack": ack, "filed_at": now},
+        actor_id=principal.id,
+        society_id=principal.society_id,
+        ip_address=_ip(request),
+    )
+    flash(request,
+          f"{row['resolution_no']} recorded as FILED ({mode})"
+          + (f", ack {ack}." if ack else "."))
+    return RedirectResponse(url=detail, status_code=303)
 
 
 # ---------------------------------------------------------------------------

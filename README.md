@@ -101,3 +101,53 @@ Design decisions, statutory sources and the task board live in
 [`specs/kanban-signed-notices.md`](specs/kanban-signed-notices.md); the full functional
 specification is [`specs/rwa_portal_technical_functional_specification.txt`](specs/rwa_portal_technical_functional_specification.txt)
 (§5.3 minutes vault, §5.4 notices).
+
+## Annual membership-change resolution (Form-XV)
+
+Every financial year the membership changes (deaths, moves, new joiners) are **derived
+from the dataset** into the government filing: a governing-body resolution adopting the
+updated member list, exported as PDF, signed by the President and Secretary, then filed
+with the District Registrar. Statutory basis: **Sec. 18(3)–(4) + Rule 13 (Form-XV),
+Sec. 50(1)(i) (President + Secretary certification), Rule 24(2) (deadline), Appendix-1
+Sr. 9 (Rs. 200 fee).**
+
+### Workflow: `DRAFT → ADOPTED → FILED`
+
+- **Generate.** `POST /admin/membership-resolution/generate` derives three change sets
+  for the chosen `YYYY-YY` financial year — Table A (register as at 1 April), Table B
+  (cessations inside the FY, classified Death / Resignation / Removal), Table C
+  (admissions inside the FY) — plus data-quality warnings (CEASED without date, no
+  admission date). Malformed FY input is rejected outright; refreshing re-derives from
+  the live register while the status is `DRAFT`. Resolution numbers run
+  `GB-RES-<filing-year>-<n>`.
+- **Two signatures adopt.** `POST /admin/membership-resolution/{id}/signoff` records
+  `signer=president|secretary` with the acting officer's identity and time. The first
+  signature stays `DRAFT`; the **second flips to `ADOPTED` and freezes `snapshot_json`**
+  — from then on regeneration is blocked, so a filed government return can never be
+  rewritten by later register edits (Sec. 50(1)(i)).
+- **PDF.** `GET /admin/membership-resolution/{id}/pdf` renders letterhead + resolution
+  preamble + Form-XV tables + Sec. 18(4) certification + signature block (signed
+  identities, or *"Awaiting signatures: 0 of 2"* on a draft) + statutory footer.
+- **File, never delete.** `POST /admin/membership-resolution/{id}/file` records mode
+  (physical/electronic), date and acknowledgment number; status becomes `FILED` and the
+  Rule 24(2) clock (FY close + 60 days, or AGM + 30 days, whichever earlier) is closed
+  on record. `GET /admin/exports/form-xv/csv` exports the same FY-bounded change sets
+  as a CSV.
+- **Audit chain.** `MEMBERSHIP_RESOLUTION_GENERATED / _SIGNED / _ADOPTED / _FILED /
+  _PDF_EXPORTED`, `FORM_XV_CSV_EXPORTED` — all hash-chained.
+
+### Code map
+
+| Piece | Where |
+|---|---|
+| Change-set derivation, FY due date, resolution clauses | `app/membership_resolution.py` |
+| Generate / detail / sign-off / PDF / filing routes | `app/routes/admin.py` |
+| Resolution + Form-XV PDF renderer | `app/resolution_pdf.py` |
+| Schema (`membership_change_resolutions`, one row per FY) | `app/schema.sql` (§8b) + indexes (§15) |
+| Index & workflow pages | `app/templates/admin/membership_resolution.html`, `…_detail.html` |
+| FY helpers (`fy_bounds`, `current_fy`) | `app/reports.py` |
+
+Design decisions, statutory sources and the task board live in
+[`specs/kanban-annual-membership-resolution.md`](specs/kanban-annual-membership-resolution.md);
+the functional specification is §5.6 of
+[`specs/rwa_portal_technical_functional_specification.txt`](specs/rwa_portal_technical_functional_specification.txt).

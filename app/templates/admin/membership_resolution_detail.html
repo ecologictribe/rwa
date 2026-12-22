@@ -1,0 +1,369 @@
+{% extends "base.html" %}
+{% block title %}Resolution {{ r.resolution_no or '' }} ({{ r.fy }}) -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <span class="tag tag--accent">Form-XV &mdash; Resolution {{ r.resolution_no or '-' }}</span>
+  <span class="tag tag--muted">FY {{ r.fy }} &middot; Sec. 18(3)-(4), Rule 13</span>
+  <h1>Updated List of Members &mdash; {{ r.fy }}</h1>
+  <p>{{ snapshot.fy_label }} &middot; filing deadline
+     <strong>{{ due_date }}</strong> (Rule 24(2)).
+     {% if r.status == 'DRAFT' %}
+     The snapshot re-derives from the live register on every refresh and
+     freezes the moment both signatures are in.
+     {% elif r.status == 'ADOPTED' %}
+     Adopted &mdash; the snapshot is frozen; print or download the PDF for
+     wet-signature filing, or file electronically.
+     {% else %}
+     Filed {{ r.filed_at[:10] }} ({{ r.filing_mode }}){% if r.filing_ack %}
+     &middot; ack {{ r.filing_ack }}{% endif %}.
+     {% endif %}
+  </p>
+</div>
+
+<div class="btn-group" style="margin-bottom:18px">
+  <a class="btn" href="/admin/membership-resolution">All resolutions</a>
+  <a class="btn" href="/admin/exports">Back to exports</a>
+  <a class="btn btn--primary" href="/admin/membership-resolution/{{ r.id }}/pdf">Download PDF</a>
+</div>
+
+<div class="stat-strip" style="margin-bottom:20px">
+  <div class="stat">
+    <div class="stat__value">
+      <span class="pill {{ 'pill--ok' if r.status != 'DRAFT' else 'pill--due' }}">[{{ r.status }}]</span>
+    </div>
+    <div class="stat__label">Status</div>
+    <div class="stat__note">DRAFT &rarr; ADOPTED &rarr; FILED</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ counts.continuing | default(0) }}</div>
+    <div class="stat__label">Continuing (Table A)</div>
+    <div class="stat__note">Register as at 1 April</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ counts.admitted | default(0) }}</div>
+    <div class="stat__label">Admitted (Table C)</div>
+    <div class="stat__note">Inclusions during the year</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ counts.ceased | default(0) }}</div>
+    <div class="stat__label">Ceased (Table B)</div>
+    <div class="stat__note">Deletions during the year</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">
+      {{ (1 if r.president_signed_by else 0) + (1 if r.secretary_signed_by else 0) }} of 2
+    </div>
+    <div class="stat__label">Signatures</div>
+    <div class="stat__note">President + Secretary (Sec. 50(1)(i))</div>
+  </div>
+</div>
+
+{# ---- Resolution preamble ----------------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>{{ clauses.title }}</h2>
+    <span class="rule-ref">{{ r.resolution_no or 'Draft resolution' }} &middot; FY {{ r.fy }}</span>
+  </div>
+  <div class="panel__body">
+    <p class="small muted">{{ clauses.subtitle }}</p>
+    <p><strong>WHEREAS &mdash;</strong></p>
+    <ol>
+      {% for w in clauses.whereas %}<li>{{ w }}</li>{% endfor %}
+    </ol>
+    <p><strong>RESOLVED &mdash;</strong></p>
+    <ol>
+      {% for x in clauses.resolved %}<li>{{ x }}</li>{% endfor %}
+    </ol>
+  </div>
+</section>
+
+{# ---- Form-XV header fields --------------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Form-XV &mdash; Header</h2>
+    <span class="rule-ref">See Rule 13</span>
+  </div>
+  <div class="panel__body">
+    <div class="grid">
+      <div>
+        <p class="rule-ref mb-0">1. Name of the Society</p>
+        <p><strong>{{ society.name }}</strong></p>
+      </div>
+      <div>
+        <p class="rule-ref mb-0">3. Registration No.</p>
+        <p><strong>{{ society.registration_number }}</strong></p>
+      </div>
+      <div>
+        <p class="rule-ref mb-0">2. Registered Office Address</p>
+        <p><strong>{{ society.registered_office_address }}</strong></p>
+      </div>
+      <div>
+        <p class="rule-ref mb-0">4. Maximum limit of members (bye-laws)</p>
+        <p><strong>{{ max_members }}</strong></p>
+      </div>
+    </div>
+    <p class="rule-ref mb-0">List of members and changes therein during the year
+       ending 31 March {{ fy_end_year }} &mdash;
+       snapshot generated {{ r.created_at[:10] }}{% if r.adopted_at %}
+       &middot; adopted {{ r.adopted_at[:10] }}{% endif %}.</p>
+  </div>
+</section>
+
+{# ---- Table A: continuing register --------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Table A &mdash; List of members as submitted for the previous year ending March</h2>
+    <span class="rule-ref">{{ snapshot.continuing | length }} members</span>
+  </div>
+  <div class="panel__body" style="padding:0">
+    <div class="table-scroll">
+      <table class="responsive">
+        <thead>
+          <tr>
+            <th class="num">Sl.</th><th>Name of the Member</th>
+            <th>Membership No</th><th>Full address of the member</th>
+            <th>Occupation</th><th>Date of enrollment</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in snapshot.continuing %}
+          <tr>
+            <td data-label="Sl." class="num mono">{{ loop.index }}</td>
+            <td data-label="Name">{{ m.name }}</td>
+            <td data-label="Membership No" class="mono">{{ m.serial }}</td>
+            <td data-label="Address" class="small">{{ m.address }}</td>
+            <td data-label="Occupation" class="small">{{ m.occupation }}</td>
+            <td data-label="Enrollment" class="mono small">{{ m.enrollment_date }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="muted">No members on the register at the
+              start of the year.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+{# ---- Table B: cessations ------------------------------------------------ #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Table B &mdash; Members who ceased to be members during the year</h2>
+    <span class="rule-ref">{{ snapshot.ceased | length }} cessations</span>
+  </div>
+  <div class="panel__body" style="padding:0">
+    <div class="table-scroll">
+      <table class="responsive">
+        <thead>
+          <tr>
+            <th class="num">Sl.</th><th>Name of the Member</th>
+            <th>Membership No</th><th>Date of Cessation</th>
+            <th>Reasons for cessation (Death/Resignation/Removal)</th>
+            <th>Remarks, if removed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in snapshot.ceased %}
+          <tr>
+            <td data-label="Sl." class="num mono">{{ loop.index }}</td>
+            <td data-label="Name">{{ m.name }}</td>
+            <td data-label="Membership No" class="mono">{{ m.serial }}</td>
+            <td data-label="Cessation" class="mono small">{{ m.cessation_date }}</td>
+            <td data-label="Reason">{{ m.reason }}</td>
+            <td data-label="Remarks" class="small">{{ m.remark or '-' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="muted">No member ceased during the year.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+{# ---- Table C: new admissions -------------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Table C &mdash; Persons admitted as new members during the year</h2>
+    <span class="rule-ref">{{ snapshot.admitted | length }} admissions</span>
+  </div>
+  <div class="panel__body" style="padding:0">
+    <div class="table-scroll">
+      <table class="responsive">
+        <thead>
+          <tr>
+            <th class="num">Sl.</th><th>Name of the Member</th>
+            <th>Membership No</th><th>Date of Birth</th>
+            <th>Date of admission</th><th>Occupation</th>
+            <th>Full address of the member</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in snapshot.admitted %}
+          <tr>
+            <td data-label="Sl." class="num mono">{{ loop.index }}</td>
+            <td data-label="Name">{{ m.name }}</td>
+            <td data-label="Membership No" class="mono">{{ m.serial }}</td>
+            <td data-label="DOB" class="mono small">{{ m.date_of_birth }}</td>
+            <td data-label="Admission" class="mono small">{{ m.admission_date }}</td>
+            <td data-label="Occupation" class="small">{{ m.occupation }}</td>
+            <td data-label="Address" class="small">{{ m.address }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="muted">No new member was admitted during
+              the year.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+{# ---- Certification + filed-by ------------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>5. Certification (Sec. 18(4))</h2>
+    <span class="rule-ref">Filed by the Secretary and the President</span>
+  </div>
+  <div class="panel__body">
+    <p><strong>This is to certify that &mdash;</strong></p>
+    <ol>
+      <li>the members who have been included and/or the members whose name(s)
+          has been deleted in the register of members during the year ending
+          31 March {{ fy_end_year }} are as per
+          the provisions of the Bye-laws of the Society and the Haryana
+          Registration and Regulation of Societies Act, 2012 and the rules made
+          there under;</li>
+      <li>the total number of members is within the limit specified in the
+          bye-laws of the Society; and</li>
+      <li>there are no other changes in the register of members during the
+          year, and the above list is as per the Register of Members maintained
+          by the Society under Section 18 of the Act.</li>
+    </ol>
+
+    <div class="grid" style="margin-top:24px">
+      <div style="border-top:2px solid var(--border); padding-top:8px">
+        {% if r.secretary_signed_by %}
+        <p class="mb-0"><strong>{{ r.secretary_name }}</strong> (Secretary)</p>
+        <p class="rule-ref mb-0">Signed {{ r.secretary_signed_at[:10] }}</p>
+        {% else %}
+        <p class="rule-ref mb-0">Sign. &mdash; Name of the Secretary
+           <span class="pill pill--due">[awaiting]</span></p>
+        {% endif %}
+      </div>
+      <div style="border-top:2px solid var(--border); padding-top:8px">
+        {% if r.president_signed_by %}
+        <p class="mb-0"><strong>{{ r.president_name }}</strong> (President)</p>
+        <p class="rule-ref mb-0">Signed {{ r.president_signed_at[:10] }}</p>
+        {% else %}
+        <p class="rule-ref mb-0">Sign. &mdash; Name of the President
+           <span class="pill pill--due">[awaiting]</span></p>
+        {% endif %}
+      </div>
+      <div style="border-top:2px solid var(--border); padding-top:8px">
+        <p class="rule-ref mb-0">Date: {{ today }}</p>
+      </div>
+      <div style="border-top:2px solid var(--border); padding-top:8px">
+        <p class="rule-ref mb-0">Place: {{ society.name }}</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ---- Sign-off / filing actions ------------------------------------------ #}
+{% if r.status == 'DRAFT' %}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Adopt the resolution</h2>
+    <span class="rule-ref">Both signatures freeze the snapshot</span>
+  </div>
+  <div class="panel__body">
+    {% if principal.can('sign_mom') %}
+    <p>Signing records your identity and the time against this resolution.
+       The second signature adopts it (Sec. 50(1)(i)) and freezes the snapshot.</p>
+    <div class="btn-group">
+      {% if not r.president_signed_by %}
+      <form method="post" action="/admin/membership-resolution/{{ r.id }}/signoff">
+        <input type="hidden" name="signer" value="president">
+        <button class="btn btn--primary" type="submit">Sign as President</button>
+      </form>
+      {% endif %}
+      {% if not r.secretary_signed_by %}
+      <form method="post" action="/admin/membership-resolution/{{ r.id }}/signoff">
+        <input type="hidden" name="signer" value="secretary">
+        <button class="btn btn--primary" type="submit">Sign as Secretary</button>
+      </form>
+      {% endif %}
+      <a class="btn" href="/admin/membership-resolution/{{ r.id }}/pdf">Preview unsigned PDF</a>
+    </div>
+    {% else %}
+    <p class="mb-0 muted">Office-bearer signature required &mdash; ask the
+       President or Secretary to sign.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if r.status == 'ADOPTED' %}
+<section class="panel">
+  <div class="panel__head">
+    <h2>File with the District Registrar</h2>
+    <span class="rule-ref">On or before {{ due_date }} &middot; fee Rs. 200</span>
+  </div>
+  <div class="panel__body">
+    <p>File the signed PDF in Form-XV physically or electronically
+       (Sec. 18(3)), then record the filing here so the statutory clock is
+       closed on record.</p>
+    <form method="post" action="/admin/membership-resolution/{{ r.id }}/file"
+          style="display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end">
+      <div class="field" style="margin-bottom:0">
+        <label for="filing_mode">Mode of filing</label>
+        <select id="filing_mode" name="filing_mode">
+          <option value="ELECTRONIC">Electronic</option>
+          <option value="PHYSICAL">Physical (hand delivery / post)</option>
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label for="filing_ack">Acknowledgment / serial no. (optional)</label>
+        <input id="filing_ack" name="filing_ack" type="text"
+               placeholder="e.g. DR/PY/2027/1142">
+      </div>
+      <button class="btn btn--primary" type="submit">Record filing</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+{% if r.status == 'FILED' %}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Filing recorded</h2>
+    <span class="rule-ref">Sec. 18(3) satisfied</span>
+  </div>
+  <div class="panel__body">
+    <div class="stat-strip mb-0">
+      <div class="stat">
+        <div class="stat__value">{{ r.filed_at[:10] }}</div>
+        <div class="stat__label">Filed on</div>
+        <div class="stat__note">Deadline was {{ due_date }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat__value">{{ r.filing_mode }}</div>
+        <div class="stat__label">Mode</div>
+        <div class="stat__note">Physical or electronic (Sec. 18(3))</div>
+      </div>
+      <div class="stat">
+        <div class="stat__value">{{ r.filing_ack or '-' }}</div>
+        <div class="stat__label">Acknowledgment</div>
+        <div class="stat__note">District Registrar receipt</div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<div class="btn-group">
+  <a class="btn" href="/admin/membership-resolution">All resolutions</a>
+  <a class="btn" href="/admin/exports">Back to exports</a>
+</div>
+{% endblock %}

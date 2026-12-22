@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Annual Membership-Change Resolution -- {{ society.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <span class="tag tag--accent">Form-XV Annual Return</span>
+  <span class="tag tag--muted">Sec. 18(3)-(4) &amp; Rule 13 &middot; Rule 24(2)</span>
+  <h1>Annual Membership-Change Resolution</h1>
+  <p>The governing-body resolution adopting the updated list of members for the financial
+     year &mdash; inclusions and deletions shown separately, exactly as Form-XV prescribes.
+     Generated straight from the Society's register, signed by the President and the
+     Secretary (Sec. 50(1)(i)), then filed with the District Registrar within 60 days of
+     the financial-year close (or 30 days after the AGM, whichever is earlier). The
+     snapshot freezes at adoption, so later register edits never rewrite a filed return.
+     Office-bearers only &mdash; gated by the <span class="mono">export_registers</span>
+     capability.</p>
+</div>
+
+<div class="btn-group" style="margin-bottom:18px">
+  <a class="btn" href="/admin/exports">Back to exports</a>
+  <a class="btn" href="/admin">Dashboard</a>
+  <a class="btn btn--primary" href="/admin/exports/form-xv/csv">Form-XV CSV</a>
+</div>
+
+<div class="stat-strip" style="margin-bottom:20px">
+  <div class="stat">
+    <div class="stat__value">{{ fy_options[0] }}</div>
+    <div class="stat__label">Current financial year</div>
+    <div class="stat__note">1 April &ndash; 31 March, pre-selected</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ current_due }}</div>
+    <div class="stat__label">Filing deadline</div>
+    <div class="stat__note">
+      {% if days_left < 0 %}
+      <span class="pill pill--over">[X] Overdue by {{ -days_left }} days (Rule 24(2))</span>
+      {% else %}
+      <span class="pill pill--ok">[OK] {{ days_left }} days left (Rule 24(2))</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ resolutions | length }}</div>
+    <div class="stat__label">Resolutions on record</div>
+    <div class="stat__note">One snapshot per financial year</div>
+  </div>
+  <div class="stat">
+    <div class="stat__value">{{ preview.warnings | length }}</div>
+    <div class="stat__label">Data-quality warnings</div>
+    <div class="stat__note">
+      {% if preview.warnings %}
+      <span class="pill pill--over">[X] Review before filing</span>
+      {% else %}
+      <span class="pill pill--ok">[OK] Register is clean</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{# ---- Generate / refresh a DRAFT ---------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Generate or refresh the DRAFT resolution</h2>
+    <span class="rule-ref">Snapshot frozen once ADOPTED</span>
+  </div>
+  <div class="panel__body">
+    <form method="post" action="/admin/membership-resolution/generate"
+          style="display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end">
+      <div class="field" style="margin-bottom:0">
+        <label for="fy">Financial year</label>
+        <select id="fy" name="fy">
+          {% for f in fy_options %}
+          <option value="{{ f }}">{{ f }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn btn--primary" type="submit">
+        Generate DRAFT for {{ fy_options[0] }}
+      </button>
+      <p class="rule-ref" style="margin-bottom:0; flex:1 1 320px">
+        Expected change sets for {{ fy_options[0] }}
+        ({{ preview.fy_label }}):
+        <strong>{{ preview.counts.continuing }}</strong> continuing &middot;
+        <strong>{{ preview.counts.admitted }}</strong> admitted &middot;
+        <strong>{{ preview.counts.ceased }}</strong> ceased.
+        Refreshing re-derives from the live register &mdash; only while the
+        status is DRAFT.
+      </p>
+    </form>
+  </div>
+</section>
+
+{# ---- Data-quality warnings --------------------------------------------- #}
+{% if preview.warnings %}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Data-quality warnings</h2>
+    <span class="rule-ref">Resolve before filing</span>
+  </div>
+  <div class="panel__body">
+    <ul>
+      {% for w in preview.warnings %}
+      <li>{{ w }}</li>
+      {% endfor %}
+    </ul>
+    <p class="rule-ref mb-0">
+      These rows cannot be placed in any year's Form-XV change set. Correct them
+      in the <a href="/admin/directory">membership directory</a> before
+      generating the return.
+    </p>
+  </div>
+</section>
+{% endif %}
+
+{# ---- Resolutions on record ---------------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>Resolutions on record</h2>
+    <span class="rule-ref">DRAFT &rarr; ADOPTED &rarr; FILED</span>
+  </div>
+  <div class="panel__body" style="padding:0">
+    {% if resolutions %}
+    <div class="table-scroll">
+      <table class="responsive">
+        <thead>
+          <tr>
+            <th>FY</th><th>Resolution no.</th><th>Status</th>
+            <th>Change sets (A/B/C)</th><th>President / Secretary</th>
+            <th>Deadline</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in resolutions %}
+          <tr>
+            <td data-label="FY" class="mono">{{ r.fy }}</td>
+            <td data-label="Resolution no." class="mono">
+              <a href="/admin/membership-resolution/{{ r.id }}">{{ r.resolution_no or '-' }}</a>
+            </td>
+            <td data-label="Status">
+              <span class="pill {{ 'pill--ok' if r.status != 'DRAFT' else 'pill--due' }}">
+                [{{ r.status }}]
+              </span>
+              {% if r.status == 'FILED' and r.filed_at %}
+              <div class="rule-ref">{{ r.filing_mode }} &middot; {{ r.filed_at[:10] }}</div>
+              {% endif %}
+            </td>
+            <td data-label="Change sets" class="mono small">
+              {{ r.counts.continuing | default(0) }} /
+              {{ r.counts.admitted | default(0) }} /
+              {{ r.counts.ceased | default(0) }}
+            </td>
+            <td data-label="Signatures" class="small">
+              {% if r.president_name or r.secretary_name %}
+                {{ r.president_name or '-' }} &middot; {{ r.secretary_name or '-' }}
+              {% else %}
+                <span class="muted">Awaiting signatures: 0 of 2</span>
+              {% endif %}
+            </td>
+            <td data-label="Deadline" class="mono small">
+              {{ r.due_date }}
+              {% if r.days_left < 0 %}
+              <div class="rule-ref">overdue by {{ -r.days_left }} days</div>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p style="padding:18px" class="mb-0 muted">
+      No resolution generated yet &mdash; pick a financial year above and
+      generate the DRAFT. The change sets derive automatically from the
+      register.
+    </p>
+    {% endif %}
+  </div>
+</section>
+
+{# ---- What Form-XV contains ---------------------------------------------- #}
+<section class="panel">
+  <div class="panel__head">
+    <h2>What the filing contains</h2>
+    <span class="rule-ref">Form-XV (See Rule 13) &middot; fee Rs. 200</span>
+  </div>
+  <div class="panel__body">
+    <p>Form-XV is the <em>List of members of the Society along with changes
+       therein</em> filed with the District Registrar under Sec. 18(3) of the
+       Haryana Registration and Regulation of Societies Act, 2012:</p>
+    <ul>
+      <li><strong>Header</strong> &mdash; Society name, registered office,
+          registration number, bye-law member limit.</li>
+      <li><strong>Table A</strong> &mdash; the register as submitted for the
+          previous year ending March (continuing members).</li>
+      <li><strong>Table B</strong> &mdash; members who ceased during the year,
+          with date and reason (Death / Resignation / Removal + remarks).</li>
+      <li><strong>Table C</strong> &mdash; persons admitted as new members
+          during the year, with date of birth and date of admission.</li>
+      <li><strong>Certification</strong> &mdash; the authorised officer
+          certifies the changes are per the Act, rules and bye-laws, the total
+          is within the bye-law limit, and the list matches the Sec. 18 register
+          (Sec. 18(4)); filed by the Secretary and President (Sec. 50(1)(i)).</li>
+    </ul>
+    <p class="rule-ref mb-0">
+      Deadline: within 60 days of the financial-year close or 30 days after the
+      AGM, whichever is earlier (Rule 24(2)); filing fee Rs. 200 (Appendix-1,
+      Sr. 9). Physical or electronic mode accepted (Sec. 18(3)).
+    </p>
+  </div>
+</section>
+
+<div class="btn-group">
+  <a class="btn" href="/admin/exports">Back to exports</a>
+  <a class="btn" href="/admin">Back to dashboard</a>
+</div>
+{% endblock %}

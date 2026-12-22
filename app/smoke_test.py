@@ -1550,6 +1550,121 @@ def main() -> int:
         assert len(css_errs) == 0, f"CSS errors in app.css: {css_errs}"
         check("CSS Lint: app.css layout, box model & grid invariants verified clean", apply_res, 200)
 
+        # ---------------- Annual Membership-Change Resolution (Form-XV) ------
+        # Sec. 18(3)-(4) / Rule 13 / Rule 24(2): generate -> sign x2 -> adopt
+        # -> PDF -> file, plus the negative paths.
+        db.execute("DELETE FROM membership_change_resolutions")
+        check("Resolution index renders", client.get("/admin/membership-resolution"),
+              200, "Annual Membership-Change Resolution")
+
+        # 1. malformed FY rejected, nothing written
+        client.post("/admin/membership-resolution/generate",
+                    data={"fy": "bogus"}, follow_redirects=False)
+        check("Resolution generate rejects malformed FY",
+              client.get("/admin/membership-resolution"), 200,
+              "Invalid financial year")
+        assert db.scalar("SELECT COUNT(*) FROM membership_change_resolutions",
+                         default=0) == 0
+
+        # 2. generate DRAFT + detail view
+        client.post("/admin/membership-resolution/generate",
+                    data={"fy": "2026-27"}, follow_redirects=False)
+        res_row = db.query_one(
+            "SELECT * FROM membership_change_resolutions WHERE fy = '2026-27'")
+        assert res_row is not None and res_row["status"] == "DRAFT"
+        res_id = res_row["id"]
+        detail_url = f"/admin/membership-resolution/{res_id}"
+        check("Resolution DRAFT generated", client.get(detail_url), 200,
+              "RESOLUTION OF THE GOVERNING BODY")
+
+        # 3. awaiting-signature PDF (draft preview)
+        r = client.get(f"{detail_url}/pdf")
+        check("DRAFT resolution PDF downloads", r, 200)
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"Awaiting signatures: 0 of 2" in r.content
+
+        # 4. sign x2 -> ADOPTED (Sec. 50(1)(i))
+        client.post(f"{detail_url}/signoff", data={"signer": "president"},
+                    follow_redirects=False)
+        check("President sign-off recorded (stays DRAFT)",
+              client.get(detail_url), 200, "awaiting the second signature")
+        assert db.scalar(
+            "SELECT status FROM membership_change_resolutions WHERE id = ?",
+            (res_id,)) == "DRAFT"
+        client.post(f"{detail_url}/signoff", data={"signer": "secretary"},
+                    follow_redirects=False)
+        res_row = db.query_one(
+            "SELECT * FROM membership_change_resolutions WHERE id = ?",
+            (res_id,))
+        assert res_row["status"] == "ADOPTED" and res_row["adopted_at"]
+        check("Second signature adopts the resolution",
+              client.get(detail_url), 200,
+              "File with the District Registrar")
+
+        # 5. snapshot frozen: regeneration blocked after ADOPTED
+        snap_before = res_row["snapshot_json"]
+        client.post("/admin/membership-resolution/generate",
+                    data={"fy": "2026-27"}, follow_redirects=False)
+        check("Regenerate blocked after ADOPTED",
+              client.get("/admin/membership-resolution"), 200,
+              "snapshot is frozen")
+        res_after = db.query_one(
+            "SELECT * FROM membership_change_resolutions WHERE id = ?",
+            (res_id,))
+        assert res_after["snapshot_json"] == snap_before, \
+            "adopted snapshot must never be rewritten"
+
+        # 6. negatives: member and data-operator are locked out
+        client.get("/logout", follow_redirects=False)
+        client.post("/login", data={"email": "resident-0@greenwoodrwa.in",
+                                    "password": "Welcome@123", "next": "/"},
+                    follow_redirects=False)
+        check("Member blocked from resolution index",
+              client.get("/admin/membership-resolution"), 403)
+        check("Member blocked from resolution PDF",
+              client.get(f"{detail_url}/pdf"), 403)
+        client.get("/logout", follow_redirects=False)
+        client.post("/login", data={"email": "clerk@greenwoodrwa.in",
+                                    "password": "Welcome@123", "next": "/admin"},
+                    follow_redirects=False)
+        check("Data operator blocked from resolution index",
+              client.get("/admin/membership-resolution"), 403)
+
+        # 7. back as admin: signed PDF + filing (Sec. 18(3))
+        client.get("/logout", follow_redirects=False)
+        client.post("/login", data={"email": "admin@greenwoodrwa.in",
+                                    "password": "Welcome@123", "next": "/admin"},
+                    follow_redirects=False)
+        r = client.get(f"{detail_url}/pdf")
+        check("ADOPTED resolution PDF downloads", r, 200)
+        assert r.headers.get("content-type", "").startswith("application/pdf")
+        assert r.content.startswith(b"%PDF-1.4")
+        assert b"Status: ADOPTED" in r.content
+        assert "form_xv_resolution_2026-27" in \
+            r.headers.get("content-disposition", "")
+
+        client.post(f"{detail_url}/file",
+                    data={"filing_mode": "ELECTRONIC",
+                          "filing_ack": "DR/SMOKE/2027/1"},
+                    follow_redirects=False)
+        res_row = db.query_one(
+            "SELECT * FROM membership_change_resolutions WHERE id = ?",
+            (res_id,))
+        assert res_row["status"] == "FILED"
+        assert res_row["filing_mode"] == "ELECTRONIC"
+        check("Filed resolution shows receipt panel",
+              client.get(detail_url), 200, "DR/SMOKE/2027/1")
+
+        # 8. audit trail for the whole workflow
+        r = client.get("/admin/exports/audit/csv")
+        check("Membership-resolution workflow is audited", r, 200,
+              "MEMBERSHIP_RESOLUTION_ADOPTED")
+        assert "MEMBERSHIP_RESOLUTION_FILED" in r.text
+        assert "MEMBERSHIP_RESOLUTION_PDF_EXPORTED" in r.text
+
+        # keep the smoke DB clean for the next run
+        db.execute("DELETE FROM membership_change_resolutions")
+
         # ---------------- Clean Up Test Artifacts To Keep Production Clean ----------------
         db.execute("DELETE FROM form_x_applications WHERE email = ?", (form_x_email,))
         test_u = db.query_one("SELECT id FROM users WHERE email = ?", (form_x_email,))
