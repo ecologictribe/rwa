@@ -215,7 +215,13 @@ def main() -> int:
 
         check("GET /admin/directory", client.get("/admin/directory"), 200, "Directory")
         check("GET /admin/admissions", client.get("/admin/admissions"), 200, "Admission")
-        check("GET /admin/announcements", client.get("/admin/announcements"), 200)
+        ann_page = client.get("/admin/announcements")
+        check("GET /admin/announcements", ann_page, 200)
+        check("Announcements desk wires Alpine.js (modal + filters)",
+              ann_page, 200, must_contain="/vendor/alpine.min.js")
+        check("Withdraw modal is x-cloak guarded (no pop on page load)",
+              ann_page, 200, must_contain='x-cloak x-show="withdrawingNotice',
+              must_not_contain="display:none; position:fixed")
         check("GET /admin/tickets", client.get("/admin/tickets"), 200)
         check("GET /admin/committee", client.get("/admin/committee"), 200,
               must_contain="Governing Body")

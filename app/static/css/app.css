@@ -11,6 +11,10 @@
    ========================================================================== */
 
 /* ---------------------------------------------------------------- THEMES -- */
+
+/* Alpine.js: keep x-show elements hidden until Alpine boots, so modals
+   never flash open on page load (announcements withdraw dialog). */
+[x-cloak] { display: none !important; }
 :root,
 [data-theme="retro-paper"] {
   --bg: #f7f5ee;

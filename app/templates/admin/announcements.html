@@ -238,11 +238,14 @@
   </section>
 
   {# Lightweight Safety Modal for Notice Withdrawal #}
-  <div x-show="withdrawingNotice !== null" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; display:flex; align-items:center; justify-content:center; padding:16px"
+  <div x-cloak x-show="withdrawingNotice !== null" style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; display:flex; align-items:center; justify-content:center; padding:16px"
        @keydown.escape.window="withdrawingNotice = null">
     <div class="panel" style="max-width:440px; width:100%; margin:0; box-shadow:0 10px 25px rgba(0,0,0,0.2)" @click.away="withdrawingNotice = null">
-      <div class="panel__head" style="background:#fee; border-bottom:1px solid #fcc">
+      <div class="panel__head" style="background:#fee; border-bottom:1px solid #fcc; display:flex; align-items:center; justify-content:space-between; gap:8px">
         <h3 style="margin:0; color:#900; font-size:16px">Confirm Notice Withdrawal</h3>
+        <button type="button" class="btn btn--sm btn--ghost" @click="withdrawingNotice = null"
+                aria-label="Close withdrawal dialog" title="Close"
+                style="padding:2px 10px; font-size:16px; line-height:1.4; color:#900">&times;</button>
       </div>
       <div class="panel__body" style="padding:16px">
         <p style="margin:0 0 12px 0; font-size:14px">
