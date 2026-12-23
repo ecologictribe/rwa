@@ -94,7 +94,7 @@ def ensure_production_alignment() -> None:
         ("Sh. Manjeet Singh", "manjeet.singh@aanchalvihar.org", "9728580560", "VICE_PRESIDENT", "117", "SOCIETY_ADMIN"),
         ("Puneet Arora", "puneet.arora@aanchalvihar.org", "9872856485", "GENERAL_SECRETARY", "717", "SUPER_ADMIN"),
         ("Sh. Hari Krishan", "hari.krishan@aanchalvihar.org", "9811200004", "JOINT_SECRETARY", "312", "SOCIETY_ADMIN"),
-        ("Sh. Rakesh Pal", "rakesh.pal@aanchalvihar.org", "9811200005", "TREASURER", "418", "SOCIETY_ADMIN"),
+        ("Sh. Rajneesh Pal", "rajneesh.pal@aanchalvihar.org", "9811200005", "TREASURER", "418", "SOCIETY_ADMIN"),
     ]
 
     for name, email, mobile, desig, house_no, role in elected_roster:

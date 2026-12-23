@@ -8,7 +8,7 @@ Actions:
    - Vice-President: Mr. Manjeet Singh (House 205)
    - General Secretary: Mr. Puneet Arora (House 717)
    - Joint Secretary: Mr. Hari Krishan (House 312)
-   - Treasurer: Mr. Rakesh Pal (House 418)
+   - Treasurer: Mr. Rajneesh Pal (House 418)
 3. Connect Puneet Arora (puneet.arora@aanchalvihar.org & admin@greenwoodrwa.in) to House 717.
 4. Remove dummy test applicants and unlinked dummy records.
 5. Synchronize societies.active_member_count with live active users for Invariant INV-01.
@@ -113,7 +113,7 @@ def cleanup_and_align():
             ("Mr. Manjeet Singh", "manjeet.singh@aanchalvihar.org", "+919811200002", "VICE_PRESIDENT", unit_205_id, "205", "SOCIETY_ADMIN"),
             ("Puneet Arora", "puneet.arora@aanchalvihar.org", "+919811200003", "GENERAL_SECRETARY", unit_717_id, "717", "SUPER_ADMIN"),
             ("Mr. Hari Krishan", "hari.krishan@aanchalvihar.org", "+919811200004", "JOINT_SECRETARY", unit_312_id, "312", "SOCIETY_ADMIN"),
-            ("Mr. Rakesh Pal", "rakesh.pal@aanchalvihar.org", "+919811200005", "TREASURER", unit_418_id, "418", "SOCIETY_ADMIN"),
+            ("Mr. Rajneesh Pal", "rajneesh.pal@aanchalvihar.org", "+919811200005", "TREASURER", unit_418_id, "418", "SOCIETY_ADMIN"),
         ]
 
         for full_name, email, phone, desig, u_id, house_no, role in governing_roster:

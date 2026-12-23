@@ -97,7 +97,7 @@ def run():
             residential_address = 'House no. 784, Aanchal Vihar Colony, Lohgarh, Pinjore',
             member_serial_no = 'AV-005',
             password_hash = ?
-           WHERE email = 'rakesh.pal@aanchalvihar.org' OR email = 'rajneesh.pal@aanchalvihar.org'""",
+           WHERE email = 'rajneesh.pal@aanchalvihar.org'""",
         (u784["id"], pwd_hash)
     )
 
